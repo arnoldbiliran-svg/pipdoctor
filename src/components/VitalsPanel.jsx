@@ -12,7 +12,7 @@ function momentumWidth(momentum) {
 
 export default function VitalsPanel({ pair, confidence }) {
   return (
-    <section className="panel">
+    <section className="panel panel-vitals">
       <h2 className="panel-title">Vitals</h2>
 
       <div className="vital-row">

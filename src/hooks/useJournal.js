@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import { computeOutcomeRecord } from "../analysis/outcomeRecord.js";
+import { getTrustedHistory } from "../analysis/journalTrust.js";
 
 const STORAGE_KEY = "pipdoctor_journal_v1";
 
@@ -50,16 +52,13 @@ export function useJournal() {
     });
   }, []);
 
-  const closedEntries = entries.filter((e) => e.outcome === "win" || e.outcome === "loss");
-  const wins = closedEntries.filter((e) => e.outcome === "win").length;
-  const losses = closedEntries.filter((e) => e.outcome === "loss").length;
-  const winRate = closedEntries.length ? Math.round((wins / closedEntries.length) * 100) : null;
+  const { decisive, wins, losses, winRate } = computeOutcomeRecord(getTrustedHistory(entries));
 
   return {
     entries,
     addEntry,
     updateEntry,
     deleteEntry,
-    stats: { total: entries.length, closed: closedEntries.length, wins, losses, winRate },
+    stats: { total: entries.length, closed: decisive.length, wins, losses, winRate },
   };
 }

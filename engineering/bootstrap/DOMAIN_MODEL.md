@@ -1,0 +1,573 @@
+# PipDoctor Domain Model
+
+> **Authoritative Domain Reference**
+>
+> This document defines the core domain concepts of PipDoctor.
+>
+> It is intentionally independent of implementation details, frameworks, and user interface concerns.
+>
+> The purpose of this document is to establish a shared language for both human engineers and AI collaborators.
+>
+> Code should evolve to reflect the domain—not the other way around.
+
+---
+
+# Domain Philosophy
+
+PipDoctor is designed as a **clinical decision-support platform for traders**.
+
+Its architecture models the diagnostic reasoning of a clinician rather than the workflow of a traditional trading journal.
+
+Every domain concept should answer a single, well-defined question.
+
+Whenever possible:
+
+- concepts should be explicit,
+- responsibilities should be singular,
+- representations should be canonical,
+- integration should occur only when justified by a real consumer.
+
+---
+
+# Domain Relationships
+
+The current domain model evolves in layers. Engineering Session #10 validated that Opportunity Lookup
+depends only on Opportunity Identity — not on Opportunity Signature — so it branches independently below.
+
+```text
+Market Data
+      │
+      ▼
+Confluences
+      │
+      ▼
+Diagnosis
+      │
+      ├──────────────────┐
+      ▼                  ▼
+Opportunity Identity  Opportunity Identity
+      │                  │
+      ▼                  ▼
+Opportunity Lookup v1   Opportunity Signature
+   (complete)                  │
+                                ▼
+                    Future Opportunity Similarity
+                       (Planned — no validated
+                            consumer yet)
+```
+
+Opportunity Lookup v1 has no validated downstream consumer yet. Future Case Engine, Case Lifecycle,
+Prescription Engine, and Clinical Analytics may eventually depend on Lookup, Similarity, both, or neither
+— that will be determined by their own Phase 0 reviews, not assumed here.
+
+Each layer builds upon validated concepts introduced by earlier engineering sessions.
+
+---
+
+# Core Domain Concepts
+
+## Opportunity
+
+### Definition
+
+A market setup currently under clinical evaluation.
+
+An Opportunity is **not**:
+
+- a trade,
+- an order,
+- a position,
+- or a completed journal entry.
+
+It represents the current market condition being assessed by PipDoctor.
+
+### Responsibility
+
+Answer:
+
+> "What market setup is currently being evaluated?"
+
+---
+
+## Opportunity Identity
+
+### Definition
+
+A stable identifier for an Opportunity.
+
+### Responsibility
+
+Answer:
+
+> **"What opportunity is this?"**
+
+### Canonical Representation
+
+```text
+PAIR:BIAS
+```
+
+Examples:
+
+```text
+EURUSD:BULLISH
+GBPUSD:BEARISH
+USDJPY:NEUTRAL
+```
+
+### Characteristics
+
+- Stable
+- Canonical
+- Immutable
+- Independent of presentation
+
+### Domain Principle
+
+Identifiers identify.
+
+They do not describe.
+
+---
+
+## Opportunity Signature
+
+### Definition
+
+A deterministic snapshot of PipDoctor's current clinical assessment.
+
+### Responsibility
+
+Answer:
+
+> **"What does this opportunity currently look like?"**
+
+### Representation
+
+```javascript
+{
+  bias: "BULLISH",
+  evidence: [
+    "fib",
+    "rsi",
+    "trend"
+  ]
+}
+```
+
+### Characteristics
+
+- Deterministic
+- Immutable
+- Canonical
+- Independent of persistence
+- Independent of UI
+
+> **Note (validated Engineering Session #09):** the reference implementation initially trimmed but did not
+> uppercase `bias`, so signatures built from lowercase or mixed-case bias values (e.g. the Diagnosis engine's
+> `"Bullish"`) did not match this document's canonical representation. This was corrected as a prerequisite
+> refinement for Opportunity Similarity, which depends on bias being canonical to compare correctly.
+
+### Domain Principle
+
+Signatures describe.
+
+They do not identify.
+
+---
+
+## Diagnosis
+
+### Definition
+
+PipDoctor's clinical interpretation of current market evidence.
+
+### Inputs
+
+- Pair
+- Market Data
+- Confluences
+
+### Outputs
+
+- Bias
+- Confidence
+- Risk Level
+- Active Confluences
+- Diagnostic Explanation
+
+### Responsibility
+
+Answer:
+
+> "How does PipDoctor currently interpret this market?"
+
+---
+
+## Confluence
+
+### Definition
+
+A single independent piece of market evidence.
+
+Current canonical keys, as defined in the pair data layer:
+
+```text
+trend
+fib
+sd
+sr
+ema
+rsi
+macd
+volume
+```
+
+> **Note (validated Engineering Session #09):** earlier revisions of this document listed illustrative
+> examples (`support`, `resistance`) that did not match the keys actually in use. `sr` (support/resistance)
+> and `sd` (supply/demand) are the canonical keys; `support` and `resistance` are not independently used.
+> This list is now the authoritative set and should be kept in sync with `src/data/pairs.js` going forward.
+
+### Characteristics
+
+Each confluence contains:
+
+- stable key
+- presentation label
+- score contribution
+- activation state
+
+Only the **key** represents the domain identity of the evidence.
+
+Labels and point values belong to presentation and scoring.
+
+---
+
+## Opportunity Lookup
+
+### Definition
+
+The capability that retrieves the Journal history associated with an Opportunity Identity.
+
+### Responsibility
+
+Answer:
+
+> **"What Journal history is associated with this Opportunity Identity?"**
+
+This is a deliberately durable framing. The current implementation retrieves that history by exact
+Opportunity Identity equality against entries held in `localStorage`. If the Journal's storage mechanism
+changes — IndexedDB, a backend service, anything else — Opportunity Lookup's responsibility does not
+change. It still retrieves the Journal history associated with an Opportunity Identity; only the
+retrieval mechanism underneath it would differ.
+
+`exists` and `count`, both used today, are specific questions answered by that same history. They are
+not separate responsibilities.
+
+### Representation
+
+```javascript
+findOpportunityMatches(entries, "EURUSD:BULLISH")
+// -> [ { id: "...", opportunityId: "EURUSD:BULLISH", ... }, ... ]
+
+hasLoggedOpportunity(entries, "EURUSD:BULLISH")
+// -> true | false
+```
+
+### Why the contract returns the full match set, not just a boolean
+
+This was validated explicitly (Engineering Session #10, post-implementation review) rather than assumed.
+Two things distinguish this from Opportunity Similarity's deferred, multi-contract situation:
+
+1. **One operation, not several.** "Exists," "how many," and "which entries" are not competing domain
+   rules — they are projections of a single operation: retrieving the Journal history for an Opportunity
+   Identity. `exists` is `history.length > 0`; `count` is `history.length`; both are already implied by
+   the history itself. Choosing to expose the full history commits to no additional, unvalidated logic.
+2. **Multiplicity is real, not hypothetical.** The Journal does not prevent the same Opportunity Identity
+   from being logged more than once — a trader may legitimately encounter the same setup on different
+   occasions. A contract that returned a single matching entry would be quietly wrong the moment that
+   happens. The complete history is the more faithful representation of the domain, not a speculative
+   enrichment of it.
+
+The currently validated application consumer only reads a count derived from this history. Exposing the
+full history anyway is not scope creep in the way Similarity's multi-contract design would have been —
+it is the same computation, undiminished, available to answer whichever specific question a consumer
+actually has.
+
+### Characteristics
+
+- Deterministic
+- Pure — exact string matching only, no comparison, no scoring, no fuzziness
+- Depends only on Opportunity Identity — does not require Opportunity Signature
+- Storage-mechanism-independent as a responsibility, even though today's implementation is a plain array
+  filter over `localStorage`-backed entries
+
+### Scope Boundary
+
+Opportunity Lookup intentionally does not compare opportunities that are similar but not identical. That
+question belongs to Opportunity Similarity, which remains Planned pending its own validated consumer.
+
+### Domain Principle
+
+Lookup retrieves history.
+
+It does not describe, compare, or classify — and it does not decide what the application should do with
+what it retrieves. That is an interaction decision, made separately and after the capability itself is
+validated.
+
+---
+
+## Journal Entry
+
+### Definition
+
+A record of a trader's logged response to an Opportunity — what they decided to track, persisted for
+future reference.
+
+### Responsibility
+
+Answer:
+
+> **"What did the trader log about this Opportunity, and when?"**
+
+### Representation
+
+```javascript
+{
+  opportunityId: "EURUSD:BULLISH",
+  loggedAt: "2026-01-15T14:32:00.000Z",
+  pairId: "eurusd",
+  pairName: "EUR/USD",
+  bias: "Bullish",
+  confidence: 72,
+  stars: 4,
+  action: "Look for buying opportunities on pullbacks.",
+  riskLevel: "Medium",
+  activeConfluenceLabels: ["Trend", "RSI"],
+  entry: 1.0850,
+  stop: 1.0820,
+  target: 1.0910,
+  dataMode: "live",
+  outcome: "pending",
+  closedAt: null
+}
+```
+
+### Characteristics
+
+- Carries an Opportunity Identity (`opportunityId`), linking it back to the Opportunity it was logged
+  against — but a Journal Entry is not itself canonical or immutable the way Identity or Signature are.
+  `outcome` and `closedAt` evolve after creation.
+- Persisted (`localStorage` today). Storage mechanism is not part of the responsibility, following the
+  same distinction established for Opportunity Lookup.
+- Not required to represent only real trading activity. `dataMode` records whether an entry came from
+  Demo or Live market data, and both are legitimate, intentional uses of the Journal — see the Product
+  Vision's "one data shape, many sources" principle. A Journal Entry is not disqualified from existing by
+  being a Demo entry.
+
+### Derived Rules
+
+#### Trusted History
+
+Not every Journal Entry should be treated as trustworthy input to downstream reasoning. `dataMode`
+records where an entry's underlying market data came from; a Journal Entry is part of **trusted history**
+only when `dataMode === "live"`.
+
+This is a derived rule of Journal Entry, not a separate domain concept — trusted history has no
+independent identity or representation of its own; it is simply the subset of Journal Entries currently
+considered trustworthy. Consumers that need to reason correctly across many entries — Opportunity Lookup,
+Outcome Records, and future capabilities such as Case Engine or Analytics — depend on this rule (via
+`getTrustedHistory()` in `src/analysis/journalTrust.js`) rather than re-deriving their own `dataMode`
+check. Two existing consumers (outcome statistics and Opportunity Lookup) independently omitted this
+check before the rule was made explicit — direct evidence that leaving it to each consumer to remember
+was a real risk, not a hypothetical one.
+
+Today, "trusted" means exactly `dataMode === "live"`. This rule is expected to evolve — for example, if
+broker or account verification is later added — without requiring any of its consumers to change.
+
+### Domain Principle
+
+Journal Entries remember.
+
+They do not decide, diagnose, or identify.
+
+---
+
+# Domain Boundaries
+
+The following concepts intentionally remain outside the current domain model.
+
+## Opportunity Similarity
+
+Planned.
+
+Will compare Opportunity Signatures.
+
+Not yet implemented.
+
+> **Note (Engineering Session #09):** this capability entered architectural review during Session #09.
+> Review concluded that no existing application capability yet asks the question Similarity would answer,
+> and that Similarity's own responsibility is underspecified — it could mean exact-match equality, graded
+> resemblance, or classification into bands, and these are distinct contracts. Rather than choose among
+> them speculatively, the capability was deferred pending a validated first consumer. See
+> `SESSION_HISTORY.md` for the full review.
+
+> **Note (Engineering Session #10):** Opportunity Lookup v1 was implemented and validated using exact
+> Identity matching only. Exact matching fully satisfied Lookup's capability question — it did not
+> surface a need for graded comparison. Opportunity Similarity remains Planned, still without a
+> validated consumer.
+
+---
+
+## Case
+
+Planned.
+
+Will group related Opportunities into a clinical history.
+
+---
+
+## Case Lifecycle
+
+Planned.
+
+Will determine whether a case is:
+
+- Open
+- Improving
+- Deteriorating
+- Resolved
+- Archived
+
+---
+
+## Prescription
+
+Planned.
+
+Will translate Diagnosis into structured trading guidance.
+
+---
+
+## Analytics
+
+Planned.
+
+Will evaluate historical diagnostic quality and decision outcomes.
+
+---
+
+# Domain Design Principles
+
+The following principles have emerged through engineering sessions and guide future domain evolution.
+
+---
+
+## Single Responsibility
+
+Every domain concept should answer one primary question.
+
+---
+
+## Canonicalize at the Boundary
+
+Domain modules should expose one authoritative representation.
+
+Presentation layers may format that representation for users.
+
+---
+
+## Validate Before Implementing
+
+Architecture should emerge from validation rather than assumptions.
+
+---
+
+## Creation ≠ Integration
+
+Introducing a domain concept does not imply that the application should immediately depend upon it.
+
+Integration requires a legitimate consumer.
+
+---
+
+## Smallest Meaningful Increment
+
+Every capability should introduce the smallest coherent responsibility that provides architectural value.
+
+---
+
+## Reality Over Theory
+
+Design decisions should be informed by the existing architecture rather than speculative future requirements.
+
+---
+
+## Identifiers Are Canonical
+
+Identity answers:
+
+> **Who is this?**
+
+---
+
+## Snapshots Are Descriptive
+
+Signature answers:
+
+> **What does this currently look like?**
+
+---
+
+## Prefer the Simplest Sufficient Concept
+
+When a business question already has a complete, deterministic answer using an existing domain concept,
+do not introduce a more elaborate one in anticipation of future need.
+
+> **Articulated in Engineering Session #09**, during review of Opportunity Similarity: "Have I already
+> logged this opportunity?" already has a complete, deterministic answer via exact Opportunity Identity
+> matching. Opportunity Similarity — a graded, multi-contract comparison — was deferred because no current
+> question requires anything beyond exact matching. This principle is being applied to scope Opportunity
+> Lookup v1 (Engineering Session #10) to exact-match lookup only.
+
+---
+
+# Current Domain Vocabulary
+
+The following terms are now considered part of PipDoctor's official language.
+
+- Opportunity
+- Opportunity Identity
+- Opportunity Signature
+- Opportunity Lookup
+- Journal Entry
+- Diagnosis
+- Confluence
+
+Future concepts should extend this vocabulary rather than replace it.
+
+---
+
+# Evolution Policy
+
+The Domain Model should evolve slowly.
+
+Changes to this document should represent genuine architectural discoveries rather than implementation details.
+
+Whenever possible:
+
+1. Validate the concept.
+2. Introduce the domain.
+3. Integrate only when value is immediate.
+
+This principle has guided the development of PipDoctor's domain model and should continue to guide its future evolution.
+
+---
+
+# Final Note
+
+A well-designed domain model allows engineers to discuss the platform using business concepts instead of implementation details.
+
+The purpose of this document is not merely to describe the software as it exists today, but to preserve the language through which PipDoctor will continue to evolve.
+
+As the platform grows, this document should remain the authoritative reference for the meaning and responsibilities of every major domain concept.

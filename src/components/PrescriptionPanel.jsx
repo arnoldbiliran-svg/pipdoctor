@@ -19,7 +19,7 @@ export default function PrescriptionPanel({ pair }) {
   const rr = calcRR(pair.entry, pair.stop, pair.target);
 
   return (
-    <section className="panel" style={{ gridColumn: "2 / -1" }}>
+    <section className="panel panel-prescription">
       <h2 className="panel-title">Prescription</h2>
 
       <div className="rx-grid">

@@ -7,6 +7,7 @@
 
 import { buildLivePair } from "./buildLivePair.js";
 import { diagnose } from "../engine/diagnosticEngine.js";
+import { computeOutcomeRecord } from "./outcomeRecord.js";
 
 const MIN_LOOKBACK = 60; // enough candles for EMA50 / MACD(26,9) / ATR14 to be meaningful
 
@@ -81,11 +82,8 @@ export function runBacktest(candles, id, name, options = {}) {
 }
 
 function summarize(trades) {
-  const decisive = trades.filter((t) => t.outcome === "win" || t.outcome === "loss");
-  const wins = decisive.filter((t) => t.outcome === "win").length;
-  const losses = decisive.filter((t) => t.outcome === "loss").length;
+  const { decisive, wins, losses, winRate } = computeOutcomeRecord(trades);
   const timeouts = trades.length - decisive.length;
-  const winRate = decisive.length ? Math.round((wins / decisive.length) * 100) : null;
 
   const buckets = [
     { label: "50–64%", min: 50, max: 65 },

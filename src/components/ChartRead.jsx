@@ -43,7 +43,7 @@ export default function ChartRead({ pair, diagnosis }) {
   const lineColor = pair.trend === "Bullish" ? "var(--pulse-green)" : pair.trend === "Bearish" ? "var(--risk-coral)" : "var(--caution-amber)";
 
   return (
-    <section className="panel chart-wrap">
+    <section className="panel chart-wrap panel-chart">
       <h2 className="panel-title">Chart read</h2>
       <svg viewBox={`0 0 ${WIDTH + 70} ${HEIGHT}`}>
         <Level y={y(pair.resistancePrice)} label={`R ${pair.resistancePrice}`} color="#FF6B6A" />

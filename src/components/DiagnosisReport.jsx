@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 function Stars({ count }) {
   const total = 5;
@@ -10,19 +10,39 @@ function Stars({ count }) {
   );
 }
 
-export default function DiagnosisReport({ diagnosis, onLog }) {
+export default function DiagnosisReport({ diagnosis, onLog, onViewJournal, existingLogCount = 0 }) {
+  const [isLogging, setIsLogging] = useState(false);
   const [logged, setLogged] = useState(false);
   const badgeClass = diagnosis.bias.toLowerCase();
   const isNeutral = diagnosis.bias === "Neutral";
+  useEffect(() => {
+    setLogged(false);
+  }, [diagnosis]);
+  const handleLog = async () => {
+  if (logged || isLogging || isNeutral) return;
 
-  const handleLog = () => {
-    onLog();
+  setIsLogging(true);
+
+  try {
+    // Ready for future async journal/database saves.
+    await Promise.resolve(onLog());
+
+    // Small delay so the user sees "Logging..."
+    await new Promise(resolve => setTimeout(resolve, 400));
+
     setLogged(true);
-    setTimeout(() => setLogged(false), 2000);
+  } finally {
+    setIsLogging(false);
+  }
   };
 
+  // Opportunity Lookup v1 — exact-match only, informational. This never
+  // disables the button or changes logging behavior; it only tells the
+  // trader this exact Opportunity Identity already has journal history.
+  const showAlreadyLoggedNote = !isNeutral && !logged && existingLogCount > 0;
+
   return (
-    <section className="panel">
+    <section className="panel panel-diagnosis">
       <h2 className="panel-title">Diagnosis</h2>
 
       <div className={`diagnosis-badge ${badgeClass}`}>{diagnosis.bias}</div>
@@ -46,9 +66,40 @@ export default function DiagnosisReport({ diagnosis, onLog }) {
         </span>
       </div>
 
-      <button type="button" className="log-btn" onClick={handleLog} disabled={isNeutral} title={isNeutral ? "Neutral setups have no directional trade to track" : undefined}>
-        {logged ? "✓ Logged" : isNeutral ? "Neutral — nothing to log" : "+ Log this setup"}
-      </button>
+      {showAlreadyLoggedNote && (
+        <p
+          className="diagnosis-text"
+          style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8, marginBottom: 0 }}
+        >
+          You've already logged this opportunity {existingLogCount}{" "}
+          {existingLogCount === 1 ? "time" : "times"} before. Logging again adds a new, separate
+          entry — it won't merge with the existing one.
+        </p>
+      )}
+
+      {!logged && (
+        <button
+          type="button"
+          className="log-btn log-btn-primary"
+          onClick={handleLog}
+          disabled={isNeutral || isLogging}
+          title={isNeutral ? "Neutral setups have no directional trade to track" : undefined}
+        >
+          {isLogging ? "Logging..." : isNeutral ? "Neutral — nothing to log" : "+ Log this setup"}
+        </button>
+      )}
+
+      {logged && (
+        <div className="log-confirm">
+          <span className="log-confirm-check">✓ Logged</span>
+          {onViewJournal && (
+            <button type="button" className="log-confirm-link" onClick={onViewJournal}>
+              View in Journal →
+            </button>
+          )}
+        </div>
+      )}
+
       {isNeutral && (
         <p className="diagnosis-text" style={{ fontSize: 11.5, color: "var(--text-faint)", marginTop: 8, marginBottom: 0 }}>
           A Neutral read has no real directional trade behind it — the entry/stop/target shown in Prescription

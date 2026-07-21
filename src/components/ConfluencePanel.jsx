@@ -1,6 +1,6 @@
 export default function ConfluencePanel({ pair, confidence }) {
   return (
-    <section className="panel">
+    <section className="panel panel-confluence">
       <h2 className="panel-title">Confluence panel</h2>
 
       {pair.confluences.map((c) => (

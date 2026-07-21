@@ -1,0 +1,322 @@
+# PipDoctor Engineering Roadmap
+
+> **Engineering Roadmap**
+>
+> This document describes the planned evolution of PipDoctor's domain model and engineering architecture.
+>
+> It is **not** a feature backlog. Instead, it captures the sequence of validated capabilities that gradually transform PipDoctor into a clinically inspired trading decision-support platform.
+>
+> Capabilities appear here only after they have been identified as meaningful architectural steps.
+
+---
+
+# Engineering Philosophy
+
+PipDoctor evolves through **small, validated capabilities**.
+
+Every capability should:
+
+- solve one primary problem,
+- introduce one clear responsibility,
+- preserve existing behavior unless intentionally changed,
+- provide a foundation for future capabilities.
+
+Progress is measured by architectural maturity rather than by feature count.
+
+---
+
+# Capability Progression
+
+The roadmap originally depicted a single linear chain, implying each capability depended on the one
+immediately before it. Engineering Session #10 tested that assumption directly: Opportunity Lookup v1
+was built and validated using only Opportunity Identity, with no dependency on Opportunity Signature or
+Opportunity Similarity at all.
+
+The dependency graph is corrected below to reflect what has actually been validated, rather than the
+order capabilities happened to be listed in:
+
+```text
+Opportunity
+        │
+        ▼
+Opportunity Identity
+        │
+        ├─────────────────────┐
+        ▼                     ▼
+Opportunity Signature    Opportunity Lookup v1
+        │                     │
+        ▼                     ▼
+Opportunity Similarity   Case Engine
+   (Planned — no                │
+    validated consumer)         ▼
+                          Case Lifecycle
+                                │
+                                ▼
+                          Prescription Engine
+                                │
+                                ▼
+                          Clinical Analytics
+```
+
+Later capabilities should not redefine concepts introduced earlier. The correction above changes which
+capabilities are understood to depend on which — it does not redefine any capability's own contract.
+
+---
+
+# Completed Capabilities
+
+## Opportunity Identity v1
+
+**Status**
+
+✅ Complete
+
+**Purpose**
+
+Provide a stable identifier for a trading opportunity.
+
+Question answered:
+
+> What opportunity is this?
+
+Example:
+
+```text
+EURUSD:BULLISH
+```
+
+---
+
+## Opportunity Signature v1
+
+**Status**
+
+✅ Complete
+
+**Purpose**
+
+Provide a deterministic representation of the current diagnostic state.
+
+Question answered:
+
+> What does this opportunity currently look like?
+
+Example:
+
+```javascript
+{
+    bias: "BULLISH",
+    evidence: [
+        "fib",
+        "rsi",
+        "trend"
+    ]
+}
+```
+
+Current integration status:
+
+Not yet integrated. The capability exists as a standalone domain concept awaiting its first legitimate
+consumer.
+
+---
+
+## Opportunity Lookup v1
+
+**Status**
+
+✅ Complete
+
+**Purpose**
+
+Retrieve the Journal history associated with an Opportunity Identity.
+
+Question answered:
+
+> What Journal history is associated with this Opportunity Identity?
+
+`exists` and `count`, both used today, are specific questions answered by that same retrieved history —
+not separate responsibilities. See `DOMAIN_MODEL.md` for the full reasoning, refined after implementation
+during Engineering Session #10's post-closeout review.
+
+Deliberately excluded from this scope, per Engineering Session #10's Capability Review:
+
+- Opportunity Similarity (graded or fuzzy matching)
+- Case matching
+- Opportunity evolution over time
+
+Current integration status:
+
+Integrated. Surfaces as a passive, non-blocking indicator in `DiagnosisReport` — it informs the trader
+that the current setup has prior journal history, without disabling or altering the logging action.
+
+---
+
+# Next Candidate Capability
+
+None. See Planned Capabilities below — the next candidate is subject to a fresh Phase 0 Capability
+Review rather than pre-declared, following the same discipline applied when Opportunity Similarity was
+deferred.
+
+---
+
+# Planned Capabilities
+
+## Opportunity Similarity
+
+**Status**
+
+⏳ Planned
+
+Purpose:
+
+Compare two Opportunity Signatures and determine how closely they resemble one another.
+
+**Status note (Engineering Session #09):** this capability was reviewed and intentionally deferred.
+No existing application capability yet asks the question Similarity would answer, and its own
+responsibility was found to be underspecified — exact-match equality, graded resemblance, and
+classification-into-bands are distinct contracts, and choosing between them without a concrete consumer
+would be speculative. See `SESSION_HISTORY.md` for the full review.
+
+**Status note (Engineering Session #10):** Opportunity Lookup v1 was implemented scoped to exact
+Identity matching only, and exact matching fully satisfied its capability question. Lookup did **not**
+surface a need for graded comparison. Opportunity Similarity therefore remains Planned, still without a
+validated consumer.
+
+---
+
+## Case Engine
+
+Purpose:
+
+Introduce the concept of a clinical case.
+
+Responsibilities include:
+
+- opening cases,
+- associating opportunities,
+- maintaining continuity over time.
+
+The Case Engine depends upon:
+
+- Opportunity Identity
+- Opportunity Signature
+- Opportunity Similarity
+
+---
+
+## Case Lifecycle
+
+Purpose:
+
+Manage the evolution of a case.
+
+Examples include:
+
+- open
+- improving
+- deteriorating
+- resolved
+- archived
+
+Lifecycle decisions should remain separate from diagnostic logic.
+
+---
+
+## Prescription Engine
+
+Purpose:
+
+Transform diagnosis into structured trading guidance.
+
+Examples:
+
+- continue monitoring,
+- scale position,
+- wait,
+- close,
+- reassess.
+
+The Prescription Engine should consume domain information rather than recreate it.
+
+---
+
+## Clinical Analytics
+
+Purpose:
+
+Provide insights into historical decision quality.
+
+Possible capabilities include:
+
+- diagnostic accuracy
+- setup frequency
+- confidence distribution
+- prescription outcomes
+- recurring market patterns
+
+Analytics should be built upon validated domain concepts rather than raw journal entries.
+
+---
+
+# Engineering Principles for Roadmap Evolution
+
+Capabilities are added only after satisfying EOS Phase 0.
+
+Every proposed capability should answer:
+
+- Does it support the Product Vision?
+- Does it strengthen the domain model?
+- Does it depend on validated concepts?
+- Does it introduce unnecessary complexity?
+- What primary assumption are we validating?
+
+Capabilities that fail these questions should not enter implementation.
+
+---
+
+# Roadmap Maintenance
+
+This roadmap is intentionally conservative.
+
+It should evolve slowly.
+
+Items should move through the following lifecycle:
+
+```text
+Candidate
+        ↓
+Validated
+        ↓
+Planned
+        ↓
+In Progress
+        ↓
+Complete
+```
+
+This reflects the engineering philosophy that ideas earn implementation through validation rather than enthusiasm.
+
+---
+
+# Long-Term Vision
+
+The roadmap ultimately leads toward a platform capable of reasoning about trading opportunities in a manner inspired by clinical decision support.
+
+As the platform matures, engineering should become increasingly focused on refining the domain model rather than expanding application complexity.
+
+Every completed capability should make future engineering simpler, more predictable, and more explainable.
+
+---
+
+# Final Note
+
+This roadmap is intentionally flexible.
+
+The sequence of capabilities may evolve as new insights emerge through engineering sessions.
+
+However, the guiding principle remains constant:
+
+> **Validate first. Implement second. Integrate when value is immediate.**
+
+The roadmap exists to preserve that discipline while allowing PipDoctor to evolve one carefully justified capability at a time.

@@ -41,15 +41,18 @@ Opportunity
         ▼
 Opportunity Identity
         │
-        ├─────────────────────┐
-        ▼                     ▼
-Opportunity Signature    Opportunity Lookup v1
-        │                     │
-        ▼                     ▼
-Opportunity Similarity   Case Engine
-   (Planned — no                │
-    validated consumer)         ▼
-                          Case Lifecycle
+        ├─────────────────────┬─────────────────────┐
+        ▼                     ▼                     │
+Opportunity Signature    Opportunity Lookup v1       │
+        │                     │                      │
+        ▼                     ▼                      ▼
+Opportunity Similarity   Case History v1  ◄──── (Journal)
+   (Planned — no              │
+    validated consumer)       ▼
+                         Case Lifecycle /
+                         cross-Identity continuity
+                         (Planned — depends on
+                          Opportunity Similarity)
                                 │
                                 ▼
                           Prescription Engine
@@ -60,6 +63,20 @@ Opportunity Similarity   Case Engine
 
 Later capabilities should not redefine concepts introduced earlier. The correction above changes which
 capabilities are understood to depend on which — it does not redefine any capability's own contract.
+
+**Correction (Engineering Session #12):** the Roadmap previously depicted Case Engine as depending on
+Opportunity Identity, Opportunity Signature, and Opportunity Similarity before any implementation could
+begin. EOS Phase 1 Validation tested that assumption directly, the same way Session #10 tested Lookup's
+assumed dependencies, and found it did not hold for a first increment. **Case History v1** — a read-time
+summary of a Journal's entries sharing one Opportunity Identity, with a derived `status` and `trend` —
+requires only Opportunity Identity and the existing Journal. It needs neither Opportunity Signature nor
+Opportunity Similarity. See `ADR-006 Case History.md` for the full validation and design record.
+
+The broader capability once labeled simply "Case Engine" — treating a bias flip as one continuing story
+across *different* Opportunity Identities, and a formal Case Lifecycle state machine
+(open/improving/deteriorating/resolved/archived) — remains Planned and genuinely may depend on Opportunity
+Similarity. That dependency was not disproven, only deferred: it applies to a capability not yet built,
+not to the one that was.
 
 ---
 
@@ -185,23 +202,54 @@ validated consumer.
 
 ---
 
-## Case Engine
+## Case History v1 — Implemented (Session #12)
 
 Purpose:
 
-Introduce the concept of a clinical case.
+Answer, for a single Opportunity Identity, how its Journal history has unfolded — a
+read-time summary, not a new persisted entity.
+
+Responsibilities:
+
+- Deriving a chronological event list, a simple `status` (`new` / `tracking` / `resolved`),
+  and a `trend` (comparing the latest observation to the immediately previous one) from
+  entries already in the Journal.
+
+Depends upon:
+
+- Opportunity Identity
+- The existing Journal (via `getTrustedHistory` and `findOpportunityMatches`)
+
+Does NOT depend upon Opportunity Signature or Opportunity Similarity — this was an assumed
+dependency in an earlier version of this Roadmap, tested and found unnecessary for this
+scope during EOS Phase 1 Validation. See `ADR-006 Case History.md`.
+
+Implementation: `src/lib/caseHistory.js`.
+
+---
+
+## Case Engine (broader capability) — Planned
+
+Purpose:
+
+Extend Case History so a Case can span *different* Opportunity Identities (e.g., a
+temporary bias flip treated as one continuing story) rather than only exact-Identity
+matches, and introduce genuine case-opening/closing semantics rather than a purely derived
+view.
 
 Responsibilities include:
 
-- opening cases,
-- associating opportunities,
-- maintaining continuity over time.
+- associating opportunities across Identity boundaries,
+- maintaining continuity when the underlying diagnosis changes direction.
 
-The Case Engine depends upon:
+This broader capability depends upon:
 
-- Opportunity Identity
-- Opportunity Signature
-- Opportunity Similarity
+- Case History v1 (implemented)
+- Opportunity Similarity (still Planned, still without a validated consumer — see below)
+
+No candidate implementation should be pre-declared for this capability until a real,
+validated need for cross-Identity continuity is identified, following the same discipline
+already applied to Opportunity Similarity.
 
 ---
 
@@ -220,6 +268,11 @@ Examples include:
 - archived
 
 Lifecycle decisions should remain separate from diagnostic logic.
+
+**Note (Session #12):** Case History v1's `status` field (`new` / `tracking` / `resolved`)
+is a lighter, unrelated v1 label, not an early version of this five-state lifecycle. This
+capability should be designed on its own terms when a validated need for it exists, not by
+extending v1's status field in place.
 
 ---
 

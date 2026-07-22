@@ -260,6 +260,12 @@ input:focus-visible {
       "confluence"
       "prescription";
   }
+
+  .modal-box {
+    width: 95vw;
+    height: 90vh;
+    padding: 16px 16px 20px;
+  }
 }
 
 .panel {
@@ -689,6 +695,12 @@ input:focus-visible {
   border-color: var(--text-muted);
 }
 
+.outcome-btn:not(.is-active) {
+  background: var(--bg-panel-raised);
+  color: var(--text-muted);
+  border-color: var(--line);
+}
+
 /* ---------- Modal ---------- */
 
 .modal-backdrop {
@@ -706,10 +718,10 @@ input:focus-visible {
   background: var(--bg-panel);
   border: 1px solid var(--line);
   border-radius: 12px;
-  max-width: 1300px;
-  width: 96vw;
-  max-height: 92vh;
-  overflow-y: auto;
+  width: 92vw;
+  height: 90vh;
+  display: flex;
+  flex-direction: column;
   padding: 20px 22px 24px;
 }
 
@@ -718,6 +730,7 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 14px;
+  flex-shrink: 0;
 }
 
 .modal-header h2 {
@@ -734,6 +747,12 @@ input:focus-visible {
   width: 28px;
   height: 28px;
   cursor: pointer;
+}
+
+.modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .candlestick-scroll {

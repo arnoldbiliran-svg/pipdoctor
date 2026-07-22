@@ -7,6 +7,7 @@ import { fetchCandles, MarketDataError } from "./data/twelveDataClient.js";
 import { resolveOutcome } from "./analysis/checkOutcome.js";
 import { createOpportunityId } from "./lib/opportunityIdentity.js";
 import { findOpportunityMatches } from "./lib/opportunityLookup.js";
+import { buildCaseHistory } from "./lib/caseHistory.js";
 import { getTrustedHistory } from "./analysis/journalTrust.js";
 
 import Header from "./components/Header.jsx";
@@ -56,6 +57,14 @@ export default function App() {
   const existingMatches = useMemo(
     () => findOpportunityMatches(getTrustedHistory(journal.entries), opportunityId),
     [journal.entries, opportunityId]
+  );
+
+  // Case History v1 — a read-time summary over Opportunity Lookup's existing
+  // matches. Adds no new dependency beyond Identity and the Journal; see
+  // ADR-006 for the full validation record.
+  const caseHistory = useMemo(
+    () => buildCaseHistory(existingMatches, opportunityId),
+    [existingMatches, opportunityId]
   );
 
   const handleLog = () => {
@@ -190,7 +199,7 @@ export default function App() {
               diagnosis={diagnosis}
               onLog={handleLog}
               onViewJournal={() => setView("journal")}
-              existingLogCount={existingMatches.length}
+              caseHistory={caseHistory}
             />
 
             <PrescriptionPanel pair={pair} />

@@ -298,6 +298,98 @@ Until one of those occurs, the correct engineering decision is to leave the arch
 
 ---
 
+# Engineering Session #12 — Documentation Restored, Case History v1 Implemented
+
+Session #12 opened differently from #09–#11: rather than a per-module Capability Review, it began with a
+full-vision review — comparing `docs/PRODUCT_VISION.md` and `docs/NORTH_STAR.md` directly against the
+implementation, independent of what the Roadmap already listed as Planned. This surfaced five gaps,
+classified by category (Case/Case Lifecycle and Prescription-as-a-domain-module as Core Domain; Clinical
+Analytics as Core Domain but correctly sequenced after Case; Confidence Scoring explainability as UX;
+emotional-discipline features as a Future Enhancement not even on the Roadmap yet).
+
+Before acting on any of them, a second finding demanded attention: every ADR (`ADR-001`–`ADR-005`) and
+every Engineering Standard (`CODING_STANDARD.md`, `DOCUMENTATION_STANDARD.md`, `GIT_STANDARD.md`,
+`UI_GUIDELINES.md`) was discovered to be empty — zero bytes. This wasn't treated as a reason to invent
+architecture from scratch; each was reconstructed strictly from what the repository already demonstrated —
+git history, module header comments, `src/index.css` tokens, actual commit messages — with an explicit
+`Reconstruction note` on every file naming its source. Where the repository couldn't honestly answer a
+question (no linter, no automated tests, no branching strategy, no versioning scheme actually practiced),
+that was recorded as unresolved rather than papered over with generic engineering advice. `Responsibilities`
+and `Current/Future Consumers` sections were added to all five ADRs afterward, specifically to make
+dependency analysis — the kind Session #10 and #11 had already been doing informally — an explicit,
+checkable part of every architectural record going forward.
+
+That reconstruction surfaced a real tension worth stating plainly, not smoothing over: `ADR-002` documents
+that the Journal, as implemented, is closer to the "historical ledger" the Product Vision explicitly says
+PipDoctor is *not*, than to the evolving-Case model the Vision and North Star describe. This became the
+throughline into the rest of the session.
+
+## Testing the Roadmap's Own Assumption
+
+`ROADMAP.md` stated, as an established fact, that Case Engine depends on Opportunity Identity, Signature,
+and Similarity — a claim written before any Case implementation existed to test it against. This was
+treated explicitly as an untested architectural hypothesis, not a settled dependency, and EOS Phase 1
+Validation was scoped specifically to test it — the same discipline Session #10 applied when it found
+Opportunity Lookup didn't actually need Signature, despite an earlier assumption that it might.
+
+The validation question was narrowed carefully: does *Similarity specifically* belong in the first
+increment, or was it inherited into the Roadmap from a different, later-stage version of Case (one that
+spans *different* Opportunity Identities — e.g. treating a temporary bias flip as one continuing story)?
+The unmet need identified in the Phase 0 vision review was narrower than that: seeing how a single,
+*exact* Opportunity Identity's diagnostic state evolved across repeated logs. That need is fully answered
+by grouping Journal entries sharing one Identity — which `findOpportunityMatches()` (Opportunity Lookup,
+Session #10) already does. Comparing *different* Identities, Similarity's actual and only job, was never
+required to answer it.
+
+A second check, mirroring Session #09's finding that Similarity's own responsibility was underspecified
+("are these identical," "how similar," "how classified" — three different contracts bundled as one): "Case
+Engine" as described in the Roadmap was itself found to bundle three different things — a read-time
+grouping over existing data, a new persisted entity, and a formal lifecycle state machine. Only the first
+was needed to answer the validated question. The other two were not rejected, only correctly identified as
+separate, later capabilities that haven't earned validation yet.
+
+EOS Phase 2 Implementation Planning then found something Phase 1 hadn't fully surfaced: `caseHistory.js`
+(the new module) didn't need to reimplement matching at all — `opportunityLookup.js`'s existing
+`findOpportunityMatches()` already performs the exact grouping the new capability needed. This made the
+actual increment smaller than even the validated scope suggested: a thin summarization layer over two
+already-existing, already-integrated modules (`opportunityIdentity.js`, `opportunityLookup.js`) plus the
+Journal's existing trust filter (`journalTrust.js`).
+
+Three refinements were made to the plan before implementation: the module was named `caseHistory.js`
+rather than `caseEngine.js`, matching the project's noun-phrase domain-module naming convention rather
+than implying a larger orchestration layer than what was actually built; the `trend` field was changed to
+compare the latest observation against the immediately previous one, rather than against the first-ever
+observation, so a recent reversal isn't masked by historical averaging; and the `status` vocabulary was
+changed from a market-behavior framing to one describing PipDoctor's own state of knowledge (`new`,
+`tracking`, `resolved`).
+
+## Result
+
+**Status: ✅ Case History v1 implemented and integrated.**
+
+`src/lib/caseHistory.js` was added, depending only on Opportunity Identity and the existing Journal — not
+Signature, not Similarity, confirming the validation finding. It was integrated into `App.jsx` and
+`DiagnosisReport.jsx`, extending Opportunity Lookup's existing passive indicator (Session #10) with a
+confidence trend, rather than opening a new UI surface. The `status` field is computed and available on
+the returned object but was deliberately not surfaced in the UI — no consumer for it exists yet, the same
+`Creation ≠ Integration` discipline Opportunity Signature followed back in Session #08.
+
+`ROADMAP.md` was corrected to split what it had called "Case Engine" into two entries: Case History v1
+(complete, depending only on Identity and the Journal) and the broader Case Engine capability
+(cross-Identity continuity, still Planned, still potentially dependent on Opportunity Similarity — that
+part of the original claim was not disproven, only correctly rescoped to a capability that hasn't been
+built yet).
+
+`ADR-006 Case History.md` records the full decision, including the same `Responsibilities` and
+`Current/Future Consumers` structure established earlier in this session for `ADR-001`–`ADR-005`.
+
+Left explicitly for a future session, not acted on here: `engineering/architecture/{COMPONENTS,DATA_FLOW,
+DOMAIN_MODEL}.md` and `engineering/releases/*.md` remain empty. Reconstructing these was judged out of
+scope for this session — they weren't blocking the Case decision, and deserve their own dedicated pass
+rather than being rushed alongside an implementation session.
+
+---
+
 # Emerging Engineering Principles
 
 Throughout development, several recurring principles naturally emerged.
@@ -319,6 +411,8 @@ Among them:
 - A validated capability is a fact about the roadmap, not just about itself.
 - A capability's contract deserves the same explicit validation as its existence.
 - The Roadmap is a catalogue of potential capabilities, not a queue.
+- A stated dependency is a hypothesis until an implementation has actually tested it.
+- Documentation that describes a decision is not a substitute for the decision having been validated.
 
 Collectively, these principles now guide architectural decision-making throughout the project.
 
@@ -334,22 +428,29 @@ Current first-class domain concepts include:
 - Opportunity Identity
 - Opportunity Signature
 - Opportunity Lookup
+- Case History
 - Diagnosis
 - Journal Entry
 
 > **Note:** Journal Entry is listed here as it has been in prior revisions of this document, but it is not
 > yet formally defined as a Core Domain Concept in `DOMAIN_MODEL.md`. This gap predates Session #09 and was
 > not resolved during that session, as it was not a prerequisite for any capability reviewed. It remains an
-> open documentation item for a future session.
+> open documentation item for a future session — and Session #12 confirmed it's still not resolved, even
+> though Case History now depends directly on Journal Entry's shape.
 
 Future concepts are expected to build naturally upon these foundations rather than replacing them.
 
 Examples include:
 
 - Opportunity Similarity
-- Case
+- Case Engine (broader — cross-Identity continuity)
 - Case Lifecycle
 - Setup Classification
+
+> **Note (Session #12):** "Case" as a bare term was retired from this list in favor of the two distinct
+> concepts it turned out to describe — Case History (implemented, Session #12) and the broader Case Engine
+> (still Planned). Treating them as one undifferentiated future concept was itself part of what made the
+> Roadmap's dependency claim harder to validate.
 
 Each future capability is expected to justify its existence through the same validation process established by EOS.
 

@@ -3,16 +3,20 @@ const OUTCOMES = ["pending", "win", "loss", "breakeven"];
 function OutcomeButtons({ entry, onUpdate }) {
   return (
     <div className="outcome-buttons">
-      {OUTCOMES.map((o) => (
-        <button
-          key={o}
-          type="button"
-          className={`outcome-btn outcome-${o} ${entry.outcome === o ? "is-active" : ""}`}
-          onClick={() => onUpdate(entry.id, { outcome: o, closedAt: o === "pending" ? null : new Date().toISOString() })}
-        >
-          {o}
-        </button>
-      ))}
+      {OUTCOMES.map((o) => {
+        const isActive = entry.outcome === o;
+        return (
+          <button
+            key={o}
+            type="button"
+            className={`outcome-btn outcome-${o}${isActive ? " is-active" : ""}`}
+            aria-pressed={isActive}
+            onClick={() => onUpdate(entry.id, { outcome: o, closedAt: o === "pending" ? null : new Date().toISOString() })}
+          >
+            {o}
+          </button>
+        );
+      })}
     </div>
   );
 }

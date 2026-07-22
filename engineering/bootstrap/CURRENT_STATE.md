@@ -196,6 +196,76 @@ diagrams, which had implied a strictly linear chain, were corrected to reflect t
 
 ---
 
+## Session #12
+
+Capability review conducted:
+
+Full-vision Capability Review (Product Vision / North Star vs. implementation), independent of the
+per-module reviews in Sessions #09–#11.
+
+Result:
+
+Identified five vision-vs-implementation gaps, classified by category: Case / Case Lifecycle (Core
+Domain), Prescription as its own domain module (Core Domain), Clinical Analytics / pattern recognition
+(Core Domain, correctly sequenced after Case), Confidence Scoring explainability (UX / Supporting
+Infrastructure), and emotional-discipline features (Future Enhancement, not yet on the Roadmap at all).
+
+Documentation reconstructed:
+
+`ADR-001` through `ADR-005` (`engineering/architecture/`) and all four `engineering/standards/*.md` files
+were found empty and were reconstructed from the actual implementation — not invented — each carrying a
+`Reconstruction note` naming its source. `Responsibilities` and `Current/Future Consumers` sections were
+added to all five ADRs for consistency and to support dependency analysis going forward.
+
+Capability implemented:
+
+**Case History v1** — see below and `ADR-006 Case History.md`.
+
+EOS Phase 1 Validation directly tested whether Opportunity Similarity is a genuine prerequisite for a Case
+capability, rather than accepting the Roadmap's previously stated dependency. Finding: it is not, for this
+scope. The unmet need (seeing how a repeated Opportunity Identity's diagnostic state evolves) is fully
+answered by grouping existing Journal entries by exact Identity — which `findOpportunityMatches()`
+(Opportunity Lookup, Session #10) already does. Comparing *different* Identities (Similarity's actual job)
+was not required. `ROADMAP.md`'s dependency graph was corrected accordingly; see `ADR-006` for the full
+validation record.
+
+Capability:
+
+Case History v1
+
+Purpose:
+
+Answers:
+
+> "How has this Opportunity Identity's story unfolded across the entries logged against it?"
+
+Implementation:
+
+```
+src/lib/caseHistory.js
+```
+
+Depends only on Opportunity Identity and the existing Journal (via `getTrustedHistory` and
+`findOpportunityMatches`) — not Opportunity Signature, not Opportunity Similarity.
+
+Integration:
+
+Integrated into `App.jsx` and `DiagnosisReport.jsx`, extending the existing Opportunity Lookup indicator
+(Session #10) with a confidence trend, rather than introducing a new UI surface. `status` is computed and
+available on the returned object but not yet surfaced in the UI — no consumer for it exists yet
+(`Creation ≠ Integration`), the same discipline Opportunity Signature followed in Session #08.
+
+Deliberately excluded from scope, confirmed during Validation and Implementation Planning:
+
+- Comparing *different* Opportunity Identities (cross-Identity continuity) — remains Planned, may depend
+  on Opportunity Similarity.
+- The formal Case Lifecycle state machine (open/improving/deteriorating/resolved/archived) — `status` here
+  is a lighter, unrelated v1 label, not an early version of that state machine.
+- Splitting a recurring Identity into separate sequential cases if it resolves and is logged again later —
+  v1 treats all entries sharing an Identity as one continuous case regardless of time gaps.
+
+---
+
 # Current Domain Model
 
 The following concepts are now considered part of the platform's domain language.
@@ -300,6 +370,39 @@ Properties:
 
 ---
 
+## Case History v1
+
+Responsibility:
+
+Summarize, at read time, how a single Opportunity Identity's Journal history has unfolded.
+
+Question answered:
+
+```
+How has this Opportunity Identity's story unfolded across the entries logged against it?
+```
+
+Representation:
+
+```javascript
+buildCaseHistory(matchedEntries, "EURUSD:BULLISH")
+// -> { opportunityId, events, firstLoggedAt, lastLoggedAt, status, trend } | null
+```
+
+Properties:
+
+• computed, not persisted — derived from existing Journal entries, no new storage
+
+• depends only on Opportunity Identity and the Journal (via Opportunity Lookup)
+
+• no similarity responsibility — does not compare across different Opportunity Identities
+
+• no lifecycle-state-machine responsibility — `status` is a lighter, unrelated v1 label
+
+• integrated at the application level (Session #12), extending the existing Opportunity Lookup indicator
+
+---
+
 # Engineering Principles
 
 The following principles have emerged through implementation.
@@ -344,27 +447,33 @@ Domain decisions come first.
 
 # Current Roadmap
 
-High level roadmap (corrected — see `ROADMAP.md` for the full explanation of why the dependency
-structure changed from a linear chain to a branch):
+High level roadmap (corrected twice now — see `ROADMAP.md` for the full explanation of each correction):
 
 ```
 Opportunity Identity
         │
-        ├──────────────────┐
-        ▼                  ▼
-Opportunity Signature   Opportunity Lookup v1
-        │                (complete, integrated)
-        ▼
-Opportunity Similarity
-   (Planned — no
-    validated consumer)
+        ├──────────────────┬──────────────────────┐
+        ▼                  ▼                       │
+Opportunity Signature   Opportunity Lookup v1       │
+        │                (complete, integrated)     │
+        ▼                  │                        ▼
+Opportunity Similarity      └───────────────►  Case History v1
+   (Planned — no                                (complete, integrated)
+    validated consumer)                                │
+                                                        ▼
+                                              Case Engine (broader) /
+                                              Case Lifecycle
+                                              (Planned — may depend on
+                                               Opportunity Similarity)
 ```
 
-Identity, Signature, and Lookup are complete. Lookup is also the first capability since Identity to reach
-application-level integration.
+Identity, Signature, Lookup, and Case History v1 are complete. Lookup and Case History are both
+integrated at the application level.
 
 Opportunity Similarity was reviewed in Session #09 and deferred pending a validated consumer. Session #10
-confirmed Lookup did not create that consumer — exact matching was sufficient.
+confirmed Lookup did not create that consumer. Session #12 confirmed Case History v1 did not need it
+either — only the broader, not-yet-built Case Engine capability (cross-Identity continuity) may still
+depend on it.
 
 The next candidate capability is not yet declared. It is subject to its own Phase 0 Capability Review.
 
@@ -380,11 +489,18 @@ Completed:
 
 ✓ Opportunity Lookup v1 (integrated)
 
+✓ Case History v1 (integrated)
+
 ✓ EOS v1.0
 
 ✓ CHANGELOG established
 
 ✓ Engineering bootstrap documentation
+
+✓ Architecture Decision Records (`ADR-001`–`ADR-006`, `engineering/architecture/`)
+
+✓ Engineering Standards (`CODING_STANDARD.md`, `DOCUMENTATION_STANDARD.md`, `GIT_STANDARD.md`,
+  `UI_GUIDELINES.md`, `engineering/standards/`)
 
 Maintenance (not a capability — no Roadmap or Domain Model entry):
 
@@ -392,11 +508,17 @@ Maintenance (not a capability — no Roadmap or Domain Model entry):
   win/loss/decisive computation; both now share `src/analysis/outcomeRecord.js`. Behavior unchanged. See
   `CHANGELOG.md` ("Maintenance — Outcome Record Consolidation") for the full record.
 
+Still empty, not yet reconstructed (out of scope for Session #12, flagged for a future pass):
+
+• `engineering/architecture/COMPONENTS.md`, `DATA_FLOW.md`, `DOMAIN_MODEL.md`
+
+• `engineering/releases/DEPLOYMENT.md`, `RELEASE_PROCESS.md`, `VERSIONING.md`
+
 Pending:
 
 • Opportunity Similarity (deferred Session #09 — awaiting validated consumer)
 
-• Case Engine
+• Case Engine (broader capability — cross-Identity continuity)
 
 • Case Lifecycle
 
@@ -426,47 +548,49 @@ Favor incremental evolution over speculative architecture.
 
 Engineering Session:
 
-**#11**
+**#12**
 
 Status:
 
-**Complete — No Capability Selected.** A full Phase 0 Capability Review was conducted directly against
-the repository, re-examining every Planned capability plus previously unreviewed modules (`newsRisk.js`,
-`checkOutcome.js`, `useLiveMarketData.js`) for evidence of an unmet need. None was found. This is recorded
-as a valid, deliberate EOS outcome, not a skipped or incomplete session. See `SESSION_HISTORY.md` for the
-full review.
+**Complete — Case History v1 implemented and integrated.** Session #12 began with a full-vision Capability
+Review (Product Vision / North Star against implementation), reconstructed `ADR-001`–`ADR-005` and all
+four Engineering Standards documents (all found empty), then ran EOS Phase 1 Validation and Phase 2
+Implementation Planning for a Case capability before implementing Case History v1. See `SESSION_HISTORY.md`
+for the full review.
 
-One non-capability finding was noted for future reference, not acted on: Opportunity Lookup's result is
-currently surfaced only on the Diagnose tab, not within the Journal itself. This is a potential second
-consumer of an existing capability, not evidence for a new one.
+One prior non-capability finding from Session #11 (Opportunity Lookup's indicator surfaced only on the
+Diagnose tab, not the Journal) remains unacted on — Case History v1's integration followed the same
+pattern (Diagnose tab only) for the same reason: no validated need yet for a second surface.
 
 Architecture Status:
 
-Stable — unchanged since Session #10, by deliberate decision.
+Changed for the first time since Session #10: **Case History v1** (`src/lib/caseHistory.js`) added,
+integrated into `App.jsx` and `DiagnosisReport.jsx`. `ADR-006 Case History.md` records the full decision.
 
 Known Technical Debt:
 
-**No intentional technical debt introduced by the completed sessions.** One latent defect was found and
-corrected during Session #09: Opportunity Signature's `bias` field was not canonicalized to uppercase.
-It had no consumer at the time it was introduced, so it caused no observed incorrect behavior. It was
-identified while validating Opportunity Similarity, and corrected on its own merit — it fulfills
-Signature's pre-existing documented contract regardless of whether Similarity proceeds. This is recorded
-here rather than silently fixed, per Documentation Must Earn Its Existence.
+**No new technical debt introduced by Session #12.** One documentation defect was found and corrected:
+`ROADMAP.md` stated Case Engine depended on Opportunity Identity, Signature, and Similarity before any
+implementation existed to test that claim against. EOS Phase 1 Validation tested it directly and found
+Case History v1 needs only Identity and the Journal. `ROADMAP.md` and this document were corrected
+accordingly — the broader Case Engine capability (cross-Identity continuity) may still depend on
+Similarity; that part of the original claim was not disproven, only correctly scoped to a capability not
+yet built.
 
-One documentation defect was found and corrected during Session #10: `ROADMAP.md` and `DOMAIN_MODEL.md`
-depicted a strictly linear capability dependency chain that did not match what was actually validated.
-Both were corrected to reflect the real, branching dependency graph.
+Two prior known items remain as previously recorded: the Session #09 Signature `bias` canonicalization
+fix, and the Session #10 linear-to-branching dependency-graph correction (see prior session history for
+detail, not repeated here).
 
-Separately (not a Session, not technical debt): a duplicated business rule was found and consolidated as
-a maintenance task between Sessions #10 and #11 — see `CHANGELOG.md`, "Maintenance — Outcome Record
+Separately (not a Session, not technical debt): a duplicated business rule was consolidated as a
+maintenance task between Sessions #10 and #11 — see `CHANGELOG.md`, "Maintenance — Outcome Record
 Consolidation."
 
 ---
 
 # Next Expected Session
 
-No session is scheduled. Engineering Session #11 concluded that nothing in the repository currently
-justifies further implementation, and active development is intentionally paused as a result.
+No session is scheduled. Session #12 completed Case History v1 and its documentation; active development
+is intentionally paused again until a genuine need drives the next capability.
 
 The next session should begin only when one of the following occurs — not on a schedule, and not because
 a Planned capability is next in the Roadmap's list:
@@ -476,6 +600,9 @@ a Planned capability is next in the Roadmap's list:
 3. A refinement of the Product Vision introduces a capability not yet represented in the domain.
 
 When one of those occurs, begin with EOS Phase 0 — Capability Review, conducted directly against the
-repository as it exists at that time, the same discipline applied in Session #11. No candidate should be
-pre-declared, including Opportunity Similarity, Case Engine, Case Lifecycle, and Prescription Engine —
-each remains Planned, not queued.
+repository as it exists at that time, the same discipline applied in Sessions #11 and #12. No candidate
+should be pre-declared, including Opportunity Similarity, the broader Case Engine (cross-Identity
+continuity), Case Lifecycle, and Prescription Engine — each remains Planned, not queued. Note also the
+still-empty `engineering/architecture/{COMPONENTS,DATA_FLOW,DOMAIN_MODEL}.md` and
+`engineering/releases/*.md` — reconstructing these is a legitimate, low-risk candidate for a future
+documentation-only session, independent of the next capability decision.

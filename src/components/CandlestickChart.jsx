@@ -2,7 +2,7 @@ import { ema } from "../analysis/indicators.js";
 
 const CANDLE_W = 7;
 const CANDLE_GAP = 3;
-const CHART_H = 440;
+const CHART_H = 640;
 const PAD_TOP = 28;
 const PAD_BOTTOM = 28;
 const RIGHT_MARGIN = 160;

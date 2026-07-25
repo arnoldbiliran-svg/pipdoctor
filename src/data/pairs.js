@@ -63,11 +63,31 @@ function generateMockCandles(id, endPrice, bars = 80) {
 // Metadata used to fetch live candles from Twelve Data. Kept separate
 // from the mock objects below since live mode replaces everything
 // except id/name.
+//
+// Live-mode-only expansion (see this capability's own Phase 0/1 record):
+// the pairs below EURUSD/GBPUSD/USDJPY/AUDUSD have no corresponding
+// entry in the `pairs` mock array further down this file — Demo mode
+// intentionally does not support them yet. Every module that consumes
+// live data (buildLivePair.js, newsRisk.js, the pair selector) already
+// generalizes to an arbitrary pair list with no changes required; this
+// array is the only thing that needed to grow.
 export const pairMeta = [
   { id: "EURUSD", name: "EUR/USD", symbol: "EUR/USD" },
   { id: "GBPUSD", name: "GBP/USD", symbol: "GBP/USD" },
   { id: "USDJPY", name: "USD/JPY", symbol: "USD/JPY" },
   { id: "AUDUSD", name: "AUD/USD", symbol: "AUD/USD" },
+  { id: "USDCHF", name: "USD/CHF", symbol: "USD/CHF" },
+  { id: "NZDUSD", name: "NZD/USD", symbol: "NZD/USD" },
+  { id: "USDCAD", name: "USD/CAD", symbol: "USD/CAD" },
+  { id: "EURGBP", name: "EUR/GBP", symbol: "EUR/GBP" },
+  { id: "EURJPY", name: "EUR/JPY", symbol: "EUR/JPY" },
+  { id: "GBPJPY", name: "GBP/JPY", symbol: "GBP/JPY" },
+  { id: "EURAUD", name: "EUR/AUD", symbol: "EUR/AUD" },
+  { id: "EURCHF", name: "EUR/CHF", symbol: "EUR/CHF" },
+  { id: "AUDJPY", name: "AUD/JPY", symbol: "AUD/JPY" },
+  { id: "CADJPY", name: "CAD/JPY", symbol: "CAD/JPY" },
+  { id: "CHFJPY", name: "CHF/JPY", symbol: "CHF/JPY" },
+  { id: "NZDJPY", name: "NZD/JPY", symbol: "NZD/JPY" },
 ];
 
 export const pairs = [

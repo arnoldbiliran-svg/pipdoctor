@@ -511,6 +511,35 @@ input:focus-visible {
   width: 100px;
 }
 
+/* Prescription v1 (ADR-007) — recommendation display. Deliberately
+   separate class names from .diagnosis-badge's .bullish/.bearish/.neutral,
+   even though both reuse the same underlying color tokens: those classes
+   mean *direction*, these mean *recommendation quality*, and a Bearish,
+   high-confidence ENTER should read pulse-green here despite rendering
+   risk-coral as a direction badge elsewhere. Same tokens, different axis. */
+.rx-recommendation {
+  font-size: 12.5px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg-panel-raised);
+}
+
+.rx-recommendation.rx-enter {
+  color: var(--pulse-green);
+  border-color: var(--pulse-green-dim);
+}
+
+.rx-recommendation.rx-wait {
+  color: var(--caution-amber);
+  border-color: var(--caution-amber);
+}
+
+.rx-recommendation.rx-avoid {
+  color: var(--risk-coral);
+  border-color: var(--risk-coral);
+}
+
 /* ---------- Footer ---------- */
 
 /* ---------- Nav tabs ---------- */

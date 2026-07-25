@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// verify-pipdoctor — answers one question: "is this repository healthy?"
+// Runs the same checks status-pipdoctor does, plus an actual production
+// build, since that's the one thing inspection alone can't confirm.
+// Exits non-zero if anything genuinely fails.
+//
+// Deliberately self-contained rather than sharing a helper module with
+// start-pipdoctor/status-pipdoctor — see this capability's own Phase 2
+// record. If real duplication pain shows up later, that's the trigger
+// to extract a shared lib, not before.
+//
+// Resolves its own repo root from this file's location (not the caller's
+// current directory), so it behaves identically no matter where it's
+// invoked from once it's on PATH.
+
+import { existsSync } from "node:fs";
+import { execSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const REPO_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+let failed = false;
+
+function line(mark, label, detail) {
+  console.log(`${mark} ${label}${detail ? " — " + detail : ""}`);
+}
+
+console.log("PipDoctor — verify\n");
+
+// Node version (warn only)
+const nodeMajor = Number(process.versions.node.split(".")[0]);
+if (nodeMajor < 18) {
+  line("!", "Node version", `${process.versions.node} (18+ recommended)`);
+} else {
+  line("✓", "Node version", process.versions.node);
+}
+
+// Dependencies (blocking — nothing else here can run without this)
+const depsInstalled = existsSync(path.join(REPO_ROOT, "node_modules"));
+if (!depsInstalled) {
+  line("✗", "Dependencies", "not installed — run npm install");
+  failed = true;
+} else {
+  line("✓", "Dependencies", "installed");
+}
+
+// .env (warn only — Demo mode works without it)
+const envExists = existsSync(path.join(REPO_ROOT, ".env"));
+line(
+  envExists ? "✓" : "!",
+  ".env",
+  envExists ? "present" : "missing — Live mode will be unavailable (Demo mode is unaffected)"
+);
+
+// Git state (informational only — never blocks verification)
+try {
+  const branch = execSync("git branch --show-current", { cwd: REPO_ROOT }).toString().trim();
+  const dirty = execSync("git status --porcelain", { cwd: REPO_ROOT }).toString().trim();
+  line("✓", "Git branch", branch || "(detached HEAD)");
+  line(
+    dirty ? "!" : "✓",
+    "Git working tree",
+    dirty ? `${dirty.split("\n").length} uncommitted change(s)` : "clean"
+  );
+} catch {
+  line("!", "Git", "not a git repository, or git is not installed");
+}
+
+// Production build (blocking — the authoritative check this command exists for)
+if (depsInstalled) {
+  console.log("\nRunning production build (npm run build)...\n");
+  try {
+    execSync("npm run build", { cwd: REPO_ROOT, stdio: "inherit" });
+    line("✓", "Production build", "succeeded");
+  } catch {
+    line("✗", "Production build", "failed — see output above");
+    failed = true;
+  }
+} else {
+  line("✗", "Production build", "skipped — dependencies not installed");
+  failed = true;
+}
+
+console.log(failed ? "\nverify-pipdoctor: FAILED\n" : "\nverify-pipdoctor: OK\n");
+process.exit(failed ? 1 : 0);

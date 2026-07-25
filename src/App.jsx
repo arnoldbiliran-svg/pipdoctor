@@ -8,6 +8,7 @@ import { resolveOutcome } from "./analysis/checkOutcome.js";
 import { createOpportunityId } from "./lib/opportunityIdentity.js";
 import { findOpportunityMatches } from "./lib/opportunityLookup.js";
 import { buildCaseHistory } from "./lib/caseHistory.js";
+import { buildPrescription } from "./lib/prescription.js";
 import { getTrustedHistory } from "./analysis/journalTrust.js";
 
 import Header from "./components/Header.jsx";
@@ -21,6 +22,8 @@ import Disclaimer from "./components/Disclaimer.jsx";
 import StatusBanner from "./components/StatusBanner.jsx";
 import JournalPanel from "./components/JournalPanel.jsx";
 import BacktestPanel from "./components/BacktestPanel.jsx";
+
+const EMPTY_DIAGNOSIS = { bias: "Neutral", confidence: 0, stars: 0, action: "", riskLevel: "Low", active: [] };
 
 export default function App() {
   const [view, setView] = useState("diagnose");
@@ -38,15 +41,39 @@ export default function App() {
   }, [live, selectedMeta, fetchOne]);
 
   const mockPair = mockPairs.find((p) => p.id === selectedId);
-  const pair = live ? liveData[selectedId] ?? mockPair : mockPair;
-  const diagnosis = useMemo(() => diagnose(pair), [pair]);
+  // Live mode's data pipeline is now fully independent of Demo's authored
+  // fixtures — `pair` is `undefined` whenever live data hasn't arrived
+  // (or failed to), and stays that way. It never falls back to mockPair.
+  // See this capability's own Phase 0 investigation for why the previous
+  // `liveData[selectedId] ?? mockPair` fallback was a latent bug, not a
+  // design to preserve: it only ever worked because pairMeta and
+  // mockPairs happened to stay in lockstep, an assumption FX instrument
+  // expansion broke.
+  const pair = live ? liveData[selectedId] : mockPair;
+
+  // Header/PulseMonitor render on every tab, regardless of whether a
+  // diagnosis currently exists (e.g. Live mode still loading). A neutral,
+  // well-formed default keeps them free of any null-awareness, the same
+  // way the board below stays free of it by simply not rendering without
+  // a real `pair` — the null-safety lives in exactly one place, not
+  // scattered across components.
+  const diagnosis = useMemo(() => (pair ? diagnose(pair) : EMPTY_DIAGNOSIS), [pair]);
+
+  // FX instrument expansion (Live mode only) — pairMeta now lists more
+  // pairs than the hand-authored `mockPairs` covers. Demo mode's selector
+  // must only offer pairs that actually have mock data, or selecting an
+  // unsupported one would hand `undefined` to every downstream component.
+  // Live mode has real data for all of pairMeta, so it's shown in full.
+  const selectablePairs = live
+    ? pairMeta
+    : pairMeta.filter((p) => mockPairs.some((mp) => mp.id === p.id));
 
   // Opportunity Identity is computed once per (pair, bias) and reused for
   // both display (Opportunity Lookup) and logging, rather than recomputed
   // separately in each place.
   const opportunityId = useMemo(
-    () => createOpportunityId({ pairId: pair.id, bias: diagnosis.bias }),
-    [pair.id, diagnosis.bias]
+    () => (pair ? createOpportunityId({ pairId: pair.id, bias: diagnosis.bias }) : null),
+    [pair, diagnosis.bias]
   );
 
   // Opportunity Lookup v1 — exact-match only. This is informational, not a
@@ -55,7 +82,7 @@ export default function App() {
   // before logging it again. Scoped to trusted (live) history — a Demo
   // practice log should not make a real setup look already-logged.
   const existingMatches = useMemo(
-    () => findOpportunityMatches(getTrustedHistory(journal.entries), opportunityId),
+    () => (opportunityId ? findOpportunityMatches(getTrustedHistory(journal.entries), opportunityId) : []),
     [journal.entries, opportunityId]
   );
 
@@ -63,7 +90,7 @@ export default function App() {
   // matches. Adds no new dependency beyond Identity and the Journal; see
   // ADR-006 for the full validation record.
   const caseHistory = useMemo(
-    () => buildCaseHistory(existingMatches, opportunityId),
+    () => (opportunityId ? buildCaseHistory(existingMatches, opportunityId) : null),
     [existingMatches, opportunityId]
   );
 
@@ -79,6 +106,10 @@ export default function App() {
       action: diagnosis.action,
       riskLevel: diagnosis.riskLevel,
       activeConfluenceLabels: diagnosis.active.map((c) => c.label),
+      // Prescription v1 (ADR-007) — recommendation-related fields only.
+      // Entry/Stop/Target intentionally stay top-level below, not nested
+      // here; see src/lib/prescription.js's header comment for why.
+      prescription: buildPrescription(diagnosis),
       entry: pair.entry,
       stop: pair.stop,
       target: pair.target,
@@ -167,13 +198,21 @@ export default function App() {
   return (
     <div className="app-shell">
       <Header
-        pairs={pairMeta}
+        pairs={selectablePairs}
         selectedId={selectedId}
         onSelect={setSelectedId}
         confidence={diagnosis.confidence}
         bias={diagnosis.bias}
         live={live}
-        onToggleLive={toggleLive}
+        onToggleLive={(next) => {
+          // Same guard as selectablePairs above, for the reverse path:
+          // switching back to Demo mode while a Live-only pair is
+          // selected would otherwise leave `pair` undefined.
+          if (!next && !mockPairs.some((mp) => mp.id === selectedId)) {
+            setSelectedId(mockPairs[0].id);
+          }
+          toggleLive(next);
+        }}
         onRefresh={() => fetchOne(selectedMeta, { force: true })}
         loading={loading}
       />
@@ -182,28 +221,24 @@ export default function App() {
 
       {view === "diagnose" && (
         <>
-          <StatusBanner
-            live={live}
-            loading={loading}
-            error={error}
-            usingFallback={live && !liveData[selectedId]}
-            pair={pair}
-          />
+          <StatusBanner live={live} loading={loading} error={error} pair={pair} />
 
-          <div className="board">
-            <VitalsPanel pair={pair} confidence={diagnosis.confidence} />
-            <ChartRead pair={pair} diagnosis={diagnosis} />
-            <ConfluencePanel pair={pair} confidence={diagnosis.confidence} />
+          {pair && (
+            <div className="board">
+              <VitalsPanel pair={pair} confidence={diagnosis.confidence} />
+              <ChartRead pair={pair} diagnosis={diagnosis} />
+              <ConfluencePanel pair={pair} confidence={diagnosis.confidence} />
 
-            <DiagnosisReport
-              diagnosis={diagnosis}
-              onLog={handleLog}
-              onViewJournal={() => setView("journal")}
-              caseHistory={caseHistory}
-            />
+              <DiagnosisReport
+                diagnosis={diagnosis}
+                onLog={handleLog}
+                onViewJournal={() => setView("journal")}
+                caseHistory={caseHistory}
+              />
 
-            <PrescriptionPanel pair={pair} />
-          </div>
+              <PrescriptionPanel pair={pair} />
+            </div>
+          )}
         </>
       )}
 

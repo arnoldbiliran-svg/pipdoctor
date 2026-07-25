@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+// status-pipdoctor — pure inspection of PipDoctor's local engineering state.
+// Never modifies anything, never starts anything. Read-only by design.
+//
+// Resolves its own repo root from this file's location (not the caller's
+// current directory), so it behaves identically no matter where it's
+// invoked from once it's on PATH.
+
+import { existsSync } from "node:fs";
+import { execSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const REPO_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+
+function line(mark, label, detail) {
+  console.log(`${mark} ${label}${detail ? " — " + detail : ""}`);
+}
+
+console.log("PipDoctor — engineering status\n");
+
+// Node version (informational — docs/11-Installation-Guide.md recommends 18+)
+const nodeMajor = Number(process.versions.node.split(".")[0]);
+if (nodeMajor < 18) {
+  line("!", "Node version", `${process.versions.node} (18+ recommended)`);
+} else {
+  line("✓", "Node version", process.versions.node);
+}
+
+// Dependencies
+const depsInstalled = existsSync(path.join(REPO_ROOT, "node_modules"));
+line(
+  depsInstalled ? "✓" : "✗",
+  "Dependencies",
+  depsInstalled ? "node_modules present" : "not installed — run npm install"
+);
+
+// .env — Demo mode works without it, so this is informational, not a failure
+const envExists = existsSync(path.join(REPO_ROOT, ".env"));
+line(
+  envExists ? "✓" : "!",
+  ".env",
+  envExists ? "present" : "missing — Demo mode still works; Live mode needs a Twelve Data key (see .env.example)"
+);
+
+// Git state — read-only commands only
+try {
+  const branch = execSync("git branch --show-current", { cwd: REPO_ROOT }).toString().trim();
+  const dirty = execSync("git status --porcelain", { cwd: REPO_ROOT }).toString().trim();
+  line("✓", "Git branch", branch || "(detached HEAD)");
+  line(
+    dirty ? "!" : "✓",
+    "Git working tree",
+    dirty ? `${dirty.split("\n").length} uncommitted change(s)` : "clean"
+  );
+} catch {
+  line("!", "Git", "not a git repository, or git is not installed");
+}
+
+console.log("\nStatus check complete. This command never modifies or starts anything.");

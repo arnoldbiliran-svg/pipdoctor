@@ -110,6 +110,13 @@ export default function JournalPanel({ entries, stats, onUpdate, onDelete, onChe
                 </div>
               </div>
 
+              {e.prescription && (
+                <div className={`rx-recommendation ${e.prescription.color}`} style={{ marginTop: 10 }}>
+                  {e.prescription.displayText}
+                  {e.prescription.riskFlag ? " ⚠ Elevated risk at time of logging." : ""}
+                </div>
+              )}
+
               <div className="vital-label" style={{ marginTop: 10, marginBottom: 4 }}>
                 Signals: {e.activeConfluenceLabels.join(", ") || "none"}
               </div>

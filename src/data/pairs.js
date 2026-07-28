@@ -60,17 +60,31 @@ function generateMockCandles(id, endPrice, bars = 80) {
   return candles;
 }
 
-// Metadata used to fetch live candles from Twelve Data. Kept separate
-// from the mock objects below since live mode replaces everything
-// except id/name.
+// Domain model, as of this fix (see MANIFEST/CHANGELOG for the audit
+// that produced it):
 //
-// Live-mode-only expansion (see this capability's own Phase 0/1 record):
-// the pairs below EURUSD/GBPUSD/USDJPY/AUDUSD have no corresponding
-// entry in the `pairs` mock array further down this file — Demo mode
-// intentionally does not support them yet. Every module that consumes
-// live data (buildLivePair.js, newsRisk.js, the pair selector) already
-// generalizes to an arbitrary pair list with no changes required; this
-// array is the only thing that needed to grow.
+// pairMeta is the Pair Catalog — every trading instrument PipDoctor
+// supports, in both Demo and Live mode. Selectable in the UI always
+// means "a valid instrument," not "has bundled demo data."
+//
+// demoPairs is the Demo Diagnostic Dataset — a deliberately partial set
+// of bundled, hand-authored demo profiles. It is NOT required to cover
+// every entry in pairMeta, and it never will be by default: adding a
+// pair to the catalog does not obligate anyone to author demo data for
+// it. A pair catalog entry with no demo profile is a normal, valid
+// state, not a gap to silently patch around.
+//
+// Live mode is fully independent of demoPairs — it builds its own pair
+// shape from real market data (see buildLivePair.js) for any pair in
+// pairMeta, regardless of whether that pair has a demo profile. It does
+// not fall back to demo data while loading or on error; see App.jsx and
+// StatusBanner.jsx for the loading/error states that replaced that
+// fallback.
+//
+// Anything that needs to know whether a specific pair has a demo
+// profile should call findDemoPair(pairId) below and explicitly handle
+// a null result — not assume one exists.
+
 export const pairMeta = [
   { id: "EURUSD", name: "EUR/USD", symbol: "EUR/USD" },
   { id: "GBPUSD", name: "GBP/USD", symbol: "GBP/USD" },
@@ -90,7 +104,7 @@ export const pairMeta = [
   { id: "NZDJPY", name: "NZD/JPY", symbol: "NZD/JPY" },
 ];
 
-export const pairs = [
+export const demoPairs = [
   {
     id: "EURUSD",
     name: "EUR/USD",
@@ -202,7 +216,7 @@ export const pairs = [
 // News risk is also computed live from the real macro calendar, since
 // that only depends on the current date — not on price data — so demo
 // mode gets an accurate reading with zero API calls.
-pairs.forEach((p) => {
+demoPairs.forEach((p) => {
   p.candles = generateMockCandles(p.id, p.price);
 
   const risk = getNewsRisk(p.id);
@@ -225,3 +239,14 @@ pairs.forEach((p) => {
     active: patternActive,
   });
 });
+
+// The one sanctioned way to ask "does this pair have a bundled demo
+// profile?" Returns null, explicitly, rather than undefined, so a
+// caller that forgets to check is more likely to notice (null is not
+// silently .filter()-able the way undefined property access is) —
+// still not a substitute for actually checking; see App.jsx for how
+// the result is used to render a real "Demo profile unavailable" state
+// instead of attempting to diagnose a pair that isn't there.
+export function findDemoPair(pairId) {
+  return demoPairs.find((p) => p.id === pairId) ?? null;
+}

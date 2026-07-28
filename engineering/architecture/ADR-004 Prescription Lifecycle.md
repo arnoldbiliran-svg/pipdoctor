@@ -8,6 +8,19 @@ Capability Review. It has been reconstructed from `src/engine/diagnosticEngine.j
 lifecycle to document — this ADR records that fact explicitly, since the title
 ("Prescription Lifecycle") implies more than currently exists.
 
+**Follow-up (Session #13):** This ADR's central finding — *"there is no Prescription domain
+module"* — is now out of date. `ADR-007 (The Prescription Domain)` introduced **Prescription
+v1**: a frozen, immutable snapshot (`recommendation`, `riskFlag`, `reasoning`, `displayText`,
+`color`, `entry`, `stop`, `target`), assembled at logging time and stored per Journal Entry.
+This resolves two of this ADR's own Open Questions directly — `deriveAction`'s recommendation
+text and the Entry/Stop/Target values are now owned by a real Prescription concept, not left
+inside Diagnose. What this ADR still correctly describes as unresolved: Position Size and
+Risk:Reward remain live-only Derived Metrics, never frozen (`ADR-007`'s own explicit
+boundary); and the actual **lifecycle** this ADR is named for — position/broker state,
+`continue`/`scale`/`wait`/`close`/`reassess` transitions — still does not exist. This ADR's
+title continues to describe a capability that hasn't been built; `ADR-007` describes the
+one that has.
+
 ---
 
 ## Context

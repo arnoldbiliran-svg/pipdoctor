@@ -3,25 +3,21 @@ const OUTCOMES = ["pending", "win", "loss", "breakeven"];
 function OutcomeButtons({ entry, onUpdate }) {
   return (
     <div className="outcome-buttons">
-      {OUTCOMES.map((o) => {
-        const isActive = entry.outcome === o;
-        return (
-          <button
-            key={o}
-            type="button"
-            className={`outcome-btn outcome-${o}${isActive ? " is-active" : ""}`}
-            aria-pressed={isActive}
-            onClick={() => onUpdate(entry.id, { outcome: o, closedAt: o === "pending" ? null : new Date().toISOString() })}
-          >
-            {o}
-          </button>
-        );
-      })}
+      {OUTCOMES.map((o) => (
+        <button
+          key={o}
+          type="button"
+          className={`outcome-btn outcome-${o} ${entry.outcome === o ? "is-active" : ""}`}
+          onClick={() => onUpdate(entry.id, { outcome: o, closedAt: o === "pending" ? null : new Date().toISOString() })}
+        >
+          {o}
+        </button>
+      ))}
     </div>
   );
 }
 
-export default function JournalPanel({ entries, stats, onUpdate, onDelete, onCheckPending, checking, checkMessage }) {
+export default function JournalPanel({ entries, stats, onUpdate, onDelete, onCheckPending, checking, checkMessage, checkProgress }) {
   const pendingCount = entries.filter((e) => e.outcome === "pending").length;
 
   return (
@@ -52,14 +48,32 @@ export default function JournalPanel({ entries, stats, onUpdate, onDelete, onChe
       {pendingCount > 0 && (
         <div className="panel">
           <button type="button" className="log-btn" onClick={onCheckPending} disabled={checking}>
-            {checking ? "Checking…" : `Check pending entries (${pendingCount})`}
+            {checking ? "Reviewing…" : `Review pending opportunities (${pendingCount})`}
           </button>
           <p className="diagnosis-text" style={{ marginTop: 10, marginBottom: 0 }}>
             Fetches fresh candles and marks any entry Win/Loss if price has touched its target or stop since
             it was logged. Only works for setups logged in Live mode — demo entries have no real price to
             check against.
           </p>
-          {checkMessage && (
+          {checkProgress && (
+            <div className="check-progress" style={{ marginTop: 12 }}>
+              <p className="check-progress-title">Reviewing pending opportunities…</p>
+              <ul className="check-progress-list">
+                {checkProgress.completed.map((item, i) => (
+                  <li key={i} className={`check-progress-item ${item.status}`}>
+                    {item.label} {item.status === "done" ? "✓" : "✕"}
+                  </li>
+                ))}
+                {checkProgress.current && (
+                  <li className="check-progress-item in-progress">Analyzing {checkProgress.current}…</li>
+                )}
+              </ul>
+              <p className="check-progress-count">
+                {checkProgress.completed.length} of {checkProgress.total} opportunities reviewed
+              </p>
+            </div>
+          )}
+          {!checkProgress && checkMessage && (
             <div className="status-banner status-ok" style={{ marginTop: 12 }}>
               {checkMessage}
             </div>
@@ -109,13 +123,6 @@ export default function JournalPanel({ entries, stats, onUpdate, onDelete, onChe
                   <div className="value mono">{e.target}</div>
                 </div>
               </div>
-
-              {e.prescription && (
-                <div className={`rx-recommendation ${e.prescription.color}`} style={{ marginTop: 10 }}>
-                  {e.prescription.displayText}
-                  {e.prescription.riskFlag ? " ⚠ Elevated risk at time of logging." : ""}
-                </div>
-              )}
 
               <div className="vital-label" style={{ marginTop: 10, marginBottom: 4 }}>
                 Signals: {e.activeConfluenceLabels.join(", ") || "none"}

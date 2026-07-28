@@ -4,6 +4,219 @@ All notable changes to PipDoctor are documented in this file.
 
 ---
 
+## Maintenance — Domain Integrity Audit (Pair Catalog / Demo Diagnostic Dataset)
+
+> Maintenance/correctness entry — fixes a real crash (blank screen, `TypeError: Cannot read properties
+> of undefined (reading 'confluences')`) without adding defensive null-checking inside the Diagnostic
+> Engine itself. The engine stays a pure function that can assume a valid pair; the fix is that it's now
+> only ever called when one actually exists.
+
+### Root cause, confirmed against the actual repository, not assumed
+
+`pairMeta` (16 entries, the full instrument catalog) and the old `pairs` array (4 entries, hand-authored
+demo profiles) had silently diverged. 12 catalog pairs — `USDCHF`, `NZDUSD`, `USDCAD`, `EURGBP`, `EURJPY`,
+`GBPJPY`, `EURAUD`, `EURCHF`, `AUDJPY`, `CADJPY`, `CHFJPY`, `NZDJPY` — were selectable in the UI with zero
+matching demo data. Selecting one in Demo mode called `mockPairs.find(...)`, got `undefined`, and
+`diagnose(undefined)` crashed immediately on `pair.confluences`.
+
+A second, narrower gap was found in the same audit: Live Mode's old fallback (`liveData[selectedId] ??
+mockPair`) meant it could hit the same crash in the window before a live fetch resolved, contradicting
+the file's own comment claiming Live Mode "already generalizes with no changes required."
+
+### Changed — domain model, not a patch
+
+`src/data/pairs.js`: `pairMeta` is now explicitly documented as the **Pair Catalog** (every supported
+instrument), and the old `pairs` export is renamed to **`demoPairs`** — the **Demo Diagnostic Dataset**,
+explicitly a partial, hand-authored subset. A catalog pair with no demo profile is now a normal, valid
+state, not a gap to silently fill or an error to mask. Added `findDemoPair(pairId)`, returning `null`
+(not `undefined`) as the one sanctioned way to ask whether a pair has bundled demo data.
+
+`src/App.jsx`: pair resolution is now explicit and mode-independent — `pair` is `null` for one of two
+distinct reasons (Demo mode has no profile for this pair, or Live mode's fetch hasn't resolved yet), and
+`diagnose()` is only ever called when `pair` is non-null. Live Mode no longer falls back to `demoPair` at
+all, closing the second gap found in the audit.
+
+`src/components/DemoUnavailablePanel.jsx` (new): the explicit UI state Demo mode shows for a catalog pair
+with no demo profile, instead of a blank screen.
+
+`src/components/StatusBanner.jsx`: simplified now that Live Mode has nothing to fall back to — removed
+the "Showing demo data for this pair instead" language, which was no longer true for the 12 new pairs and
+represented the same kind of masking being eliminated everywhere else in this fix.
+
+`src/data/validatePairs.js`: **the validator's own invariant was wrong and has been corrected.** It
+previously required every catalog pair to have a matching demo profile — under the corrected domain
+model, that's not an error. It now checks what's actually meaningful: no orphaned demo profiles (an id
+with no matching catalog entry), and every demo profile that does exist is complete.
+
+### Why diagnosticEngine.js was not touched
+
+Confirmed via `git diff --stat` — zero changes. Making the engine defensive (`pair?.confluences ?? []`)
+would have let it silently run on a null-shaped input and produce a hollow, meaningless diagnosis instead
+of failing — exactly the "masking" this audit was asked to avoid. The fix keeps the engine's contract
+clean and moves the actual domain knowledge (does a pair exist to diagnose) to the one layer that already
+has it.
+
+### Validation
+
+- Ten scenarios covering: the corrected validator passing on the real, previously-broken data; `null`
+  (not `undefined`, not a crash) returned for a pair with no demo profile; the validator still catching a
+  genuinely orphaned or incomplete demo entry.
+- End-to-end simulation of the exact original crash scenario (Demo mode, a new pair, no profile) — confirmed
+  no exception, `pair` and `diagnosis` both correctly `null`, the `DemoUnavailablePanel` render condition
+  true, the board's render condition false.
+- Regression check: all four original pairs (`EURUSD`, `GBPUSD`, `USDJPY`, `AUDUSD`) still diagnose
+  correctly, unchanged.
+- `npm run build` succeeds (155 modules).
+- `git diff --stat src/engine/diagnosticEngine.js` — empty, confirming the engine itself was never
+  touched.
+
+---
+
+## Maintenance — Market Data Management, Phase 1 (Rate Limiting & Progress Feedback)
+
+> Maintenance/correctness entry, not an Engineering Session — restores correct behavior under real usage
+> (checking many pending Journal entries reliably exceeded Twelve Data's free-tier rate limit) without
+> changing any diagnostic, outcome-resolution, or domain logic. Framed explicitly as Phase 1 of a longer
+> arc — see "Roadmap" below — not the final shape of PipDoctor's market-data architecture.
+
+### Problem
+
+`handleCheckPending` fetched fresh candles for every unique pending pair with no delay between requests.
+With enough pairs pending (13+, in the reported case), this fired more requests than Twelve Data's free
+tier allows within its 60-second credit window (8), causing most of them to fail with rate-limit errors —
+silently, with no indication to the user beyond an error dump.
+
+Checked directly against Twelve Data's own documentation before assuming a fix: **batching multiple
+symbols into one HTTP request does not reduce credit cost** — each symbol still consumes one credit
+regardless of request shape. The actual constraint is credits-per-minute, not request count, so the fix
+is pacing, not batching.
+
+### Added
+
+- `src/data/rateLimiter.js`: a generic, provider-agnostic sliding-window request scheduler —
+  `createRateLimiter({ requestsPerWindow, windowMs })`. Knows nothing about Twelve Data, candles, or the
+  Journal; only paces async calls against a policy the caller supplies. Bursts up to the full allowed
+  rate immediately rather than pacing every call at a conservative fixed gap, so it doesn't waste allowed
+  capacity.
+- `src/data/twelveDataClient.js`: Twelve Data's specific policy (8 requests / 60s) is now defined in one
+  place, isolated behind the client. `fetchCandles`'s public signature and behavior are unchanged — it's
+  automatically paced internally, so **no caller needs to know the policy or throttle itself**. This
+  benefits all three real callers uniformly (`useLiveMarketData.js`, `BacktestPanel.jsx`, and the
+  Journal's pending-entry check), since they share the same real provider quota — not just the one that
+  was reported.
+
+### Changed
+
+- `src/App.jsx` (`handleCheckPending`): tracks and reports live per-pair progress (`checkProgress` state)
+  as the check runs — which pairs are done, which is in progress, running count. The loop's own shape and
+  the throttling are unrelated concerns: it doesn't call the rate limiter directly or know the delay
+  policy at all, it just awaits `fetchCandles` exactly as before and reports progress as each call
+  naturally resolves at its (now correctly paced) pace.
+- `src/components/JournalPanel.jsx`: renders the live progress list while a check is running, replacing
+  the static "Checking…" button state with actual visibility — this run can legitimately take a minute
+  or more for a large pending backlog, and a silent wait that long isn't acceptable UX.
+
+### Roadmap (as scoped in discussion, not committed to here)
+
+- **Phase 1 (this entry):** respect provider rate limits, provide progress feedback, restore correctness.
+- **Phase 2:** caching and smarter request reuse where appropriate.
+- **Phase 3:** evaluate whether a dedicated Market Data Coordinator/Service should own throttling,
+  caching, scheduling, and provider abstraction, so the Journal workflow no longer carries any of these
+  responsibilities directly. Not started, not designed — noted here so Phase 1's placement decisions
+  (a generic limiter, policy isolated in the client) are understood as a step toward that, not a final
+  architecture being retrofitted later.
+
+### Addendum: keeping the UI provider-agnostic
+
+The progress display's copy was revised so it describes PipDoctor's own workflow rather than the
+underlying provider mechanics — this keeps the same principle applied to the code (nothing above the
+client layer should know Twelve Data's specifics) applied to what the user actually reads:
+
+- Panel title: "Checking pending entries…" → "Reviewing pending opportunities…"
+- In-progress line: "{pair}…" → "Analyzing {pair}…"
+- Completed count: "{n} of {total} completed" → "{n} of {total} opportunities reviewed"
+- Trigger button label: "Check pending entries (N)" → "Review pending opportunities (N)" — not explicitly
+  requested, extended for consistency with the wording change above since it sits directly adjacent to
+  it; flagged here rather than decided silently.
+
+No state shape, timing, or error-handling logic changed — this is copy only, in
+`src/components/JournalPanel.jsx`.
+
+### Validation
+
+- `npm run build` succeeds.
+- The rate limiter's actual timing behavior was tested directly, not just its presence: a burst of 7
+  calls against a 3-per-window test policy confirmed the first 3 resolve immediately (<50ms) and
+  subsequent calls correctly wait for the window to free up, in scheduled order, with none dropped or
+  rejected.
+- Confirmed a failing scheduled call rejects normally without blocking or breaking calls scheduled after
+  it — required for the Journal's per-pair loop, where one pair's fetch failure shouldn't stall the rest
+  of the queue.
+- `git diff --stat` confirms `src/engine/diagnosticEngine.js` and `src/analysis/checkOutcome.js` are
+  untouched — zero change to diagnostic or outcome-resolution logic, only to request pacing and progress
+  reporting.
+
+---
+
+## Product Refinement — Candlestick Workspace Sizing
+
+> Product/UX work, not an Engineering Session and not Maintenance — usability improvement discovered
+> through actual trading use, with no change to PipDoctor's analytical behavior. The plotting
+> mathematics, indicators, pattern detection, and diagnostic logic are all provably unchanged — see the
+> `CandlestickChart.jsx` diff below, which is a single line.
+
+### Changed
+
+- `src/components/Modal.jsx`: added maximize/restore support (a toggle button and double-clicking the
+  header, both swapping between the default large size and a full-viewport size — not a resizable-window
+  system; manual drag-to-resize was explicitly deferred). ESC-to-close was already implemented and is
+  unchanged.
+- `src/index.css` (`.modal-box`): removed a `max-width: 1300px` cap that was the actual cause of the
+  modal not filling available space on wider screens — `width: 94vw` was already there and mostly correct.
+  Converted to `display: flex; flex-direction: column` so the header (and Close button) stays pinned and
+  visible while only the body scrolls — previously the whole box scrolled as one block, meaning the
+  header could scroll out of view along with tall content. `height: 92vh` and `width: 94vw` are pure
+  viewport units, so resizing the browser window recomputes the modal size with no JavaScript resize
+  logic needed.
+- `src/index.css` (`.candlestick-scroll`): given `flex: 1 1 auto` so the chart claims priority for
+  available vertical space over supporting sections (legend, detected pattern, signals used), which keep
+  `flex-shrink: 0` and their natural size instead of competing with the chart for room. A `min-height:
+  320px` floor keeps the chart from being squeezed too small even with an unusual amount of supporting
+  content below it.
+- `src/components/CandlestickChart.jsx`: the `<svg>` tag's `height` changed from a fixed `{CHART_H}`
+  (440) to `"100%"`, with a `viewBox` and `preserveAspectRatio="none"` added so height stretches to fill
+  whatever space the flex layout gives it. `width` is unchanged — still the exact pixel value of
+  `totalWidth` — so horizontal scrolling and fixed-width, readable candles are preserved exactly as
+  before; only vertical scaling is responsive.
+- `src/components/ChartRead.jsx`: removed a now-redundant inline `marginTop` on the modal's legend, which
+  would have double-stacked with the new flex `gap`; spacing is now controlled by `.modal-body`'s `gap`
+  consistently (a small, scoped `.modal-body .chart-legend` CSS override handles this without touching
+  the shared rule used by the small inline chart panel elsewhere).
+
+### Why this is the entire change to CandlestickChart.jsx
+
+`CHART_H`, `buildYScale`, `xFor`, every level line, EMA path, candle rectangle, and pattern-overlay
+coordinate are byte-for-byte unchanged — confirmed via `git diff`, not just asserted. The internal
+coordinate system stays fixed at `CHART_H = 440` units regardless of final on-screen size; only the
+SVG's presentation attributes changed. What's plotted and how it's computed are identical; only how large
+it renders on screen is different.
+
+### Validation
+
+- `npm run build` succeeds (151 modules).
+- `git diff src/components/CandlestickChart.jsx` is a single line — the `<svg>` opening tag only —
+  directly proving no plotting math changed, rather than relying on a description of intent.
+- Compiled `dist/` output inspected directly to confirm every new CSS rule (`.modal-box`,
+  `.modal-box.maximized`, `.modal-backdrop.maximized`, `.modal-header-actions`, `.candlestick-scroll`,
+  `.candlestick-scroll svg`) and the new JS behavior (`maximized` state, `preserveAspectRatio`) compiled
+  correctly and unmangled.
+- As with the earlier Product Refinement round, no browser automation is available in this environment,
+  so this was **not** visually screenshotted. Validation is compiled-output inspection and exact diffing,
+  which is stronger evidence than last time for the "nothing analytical changed" claim specifically, but
+  is still not the same as seeing it render — worth an actual look before treating this as fully confirmed.
+
+---
+
 ## Maintenance — Trusted History Consolidation
 
 > This is a maintenance/correctness entry, not an Engineering Session — it does not consume a session

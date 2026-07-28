@@ -55,14 +55,31 @@ Opportunity Similarity   Case History v1  ◄──── (Journal)
                           Opportunity Similarity)
                                 │
                                 ▼
-                          Prescription Engine
+                          Prescription Lifecycle
+                          (Planned — position/broker
+                           state, scale/close/reassess)
                                 │
                                 ▼
                           Clinical Analytics
+
+Diagnosis (pre-existing, not itself tracked as a capability above)
+        │
+        ▼
+Prescription v1  ◄──── (Journal)
+(implemented — depends only on Diagnosis output;
+ NOT on Identity, Case History, or Case Lifecycle)
 ```
 
-Later capabilities should not redefine concepts introduced earlier. The correction above changes which
-capabilities are understood to depend on which — it does not redefine any capability's own contract.
+**Correction (Session #13):** the diagram above previously showed a single linear chain ending in
+"Prescription Engine," implying it depended on Case Lifecycle. EOS Phase 1 Validation for Prescription
+tested that assumption the same way Case History's own validation tested its assumed dependency on
+Opportunity Similarity, and found it did not hold: **Prescription v1** needs only the live Diagnosis
+output (`bias`, `confidence`, `riskLevel`, active confluences) — nothing from the Identity/Case branch at
+all. It is shown here as a separate root, not nested under Case Lifecycle, because that's what was actually
+validated. The broader **Prescription Lifecycle** (position/broker state, `continue`/`scale`/`wait`/
+`close`/`reassess`) remains Planned and may still depend on Case Lifecycle existing first — that part of
+the original claim was not disproven, only correctly rescoped to a capability that hasn't been built. See
+`ADR-007 (The Prescription Domain)` for the full record.
 
 **Correction (Engineering Session #12):** the Roadmap previously depicted Case Engine as depending on
 Opportunity Identity, Opportunity Signature, and Opportunity Similarity before any implementation could
@@ -276,11 +293,40 @@ extending v1's status field in place.
 
 ---
 
-## Prescription Engine
+## Prescription v1 — Implemented (Session #13)
 
 Purpose:
 
-Transform diagnosis into structured trading guidance.
+Answer, for a logged Opportunity, "what did PipDoctor actually recommend at that moment" —
+a frozen, immutable clinical record, not a live view.
+
+Responsibilities:
+
+- `recommendation` (`ENTER` / `WAIT_FOR_CONFIRMATION` / `DO_NOT_ENTER`), `riskFlag`,
+  `reasoning`, `displayText`, `color`, plus `entry`/`stop`/`target` — the complete treatment
+  plan PipDoctor prescribed, frozen at logging time.
+
+Depends upon:
+
+- Diagnosis output only (`bias`, `confidence`, `riskLevel`, active confluences) — nothing
+  from Opportunity Identity, Case History, or Case Lifecycle.
+
+Explicitly does NOT own:
+
+- Position Size or Risk:Reward — Derived Metrics, computed live, never frozen (see
+  `ADR-007`).
+- Any lifecycle state or position/broker tracking — see Prescription Lifecycle, below.
+
+Implementation: `src/lib/prescription.js`.
+
+---
+
+## Prescription Lifecycle (broader capability) — Planned
+
+Purpose:
+
+Transform a Prescription into an evolving position — tracking it over time rather than only
+at the moment it was logged.
 
 Examples:
 
@@ -290,7 +336,18 @@ Examples:
 - close,
 - reassess.
 
-The Prescription Engine should consume domain information rather than recreate it.
+This broader capability depends upon:
+
+- Prescription v1 (implemented)
+- Possibly Case Lifecycle, since a real position lifecycle likely needs case-level context
+  to know when a transition is warranted — this dependency has not been validated and should
+  not be assumed true until a real implementation attempt tests it, the same discipline
+  already applied to every other Planned capability on this Roadmap.
+
+No candidate implementation should be pre-declared for this capability until a genuine,
+validated need for position/broker tracking is identified. See `ADR-004 (Prescription
+Lifecycle)` for the full architectural record — it continues to describe this capability
+accurately; it was Prescription v1 that needed its own, separate ADR (`ADR-007`).
 
 ---
 

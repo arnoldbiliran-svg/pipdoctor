@@ -56,15 +56,43 @@ moment it's pushed.
 1. **Continue committing to `main` directly** — this matches the existing setup (no
    branch-protection or PR workflow exists to require otherwise). If that changes, this
    document must be updated before it's treated as standard.
-2. **Before committing:** run `git status` and `git diff` to review changes in full —
-   already stated in `WORKFLOW.md`; repeated here because it's the one step that prevents
-   pushing directly to a production-deploying branch by accident.
+2. **Before committing, run `verify-pipdoctor`** (see below) rather than manually running
+   `git status`, `git diff`, and `npm run build` as separate steps — it runs all of them
+   together and gives one clear pass/fail answer.
 3. **Commit messages should name the actual scope of the change.** If a commit bundles
    multiple concerns (as `6e18cb2` did), the message should say so plainly, rather than
    implying a single narrow change occurred.
-4. **Every push to `main` is a production deploy.** Treat `npm run build` succeeding
-   locally as a precondition for pushing, not an optional check — there is no CI gate
-   between push and production to catch a broken build.
+4. **Every push to `main` is a production deploy.** `verify-pipdoctor` succeeding locally is
+   a precondition for pushing, not an optional check — there is no CI gate between push and
+   production to catch a broken build.
+
+## PipDoctor Developer Toolkit (PDT)
+
+**Status:** Introduced Engineering Session #15. Classified explicitly as engineering
+infrastructure, not a product capability — no ADR, no `ROADMAP.md` entry. Documented here
+because its most binding rule is a git-workflow rule (item 2, above).
+
+Three small, dependency-free Node scripts under `scripts/`, each self-contained (no shared
+helper module — see the scripts' own header comments for why: duplication is accepted until
+it's actually demonstrated, not pre-emptively abstracted away):
+
+- **`start-pipdoctor`** — the canonical engineering entry point. Checks dependencies and
+  `.env`, reports git state, runs a production build, and **refuses to launch the dev server
+  if the build fails.** This is a deliberate trade-off (a few seconds of startup cost) in
+  favor of catching a broken build immediately rather than partway through a session.
+- **`verify-pipdoctor`** — answers "is this repository healthy?" Same checks as `start`,
+  plus a production build, with a non-zero exit code if anything genuinely fails. This is
+  what rule 2 above refers to.
+- **`status-pipdoctor`** — pure, read-only inspection. Never modifies or starts anything.
+
+**Going forward, both human and AI collaborators should prefer these over the equivalent raw
+commands** — `start-pipdoctor` instead of `npm run dev`, `verify-pipdoctor` instead of
+`npm run build` as a correctness check. This gives the project one consistent, improvable
+workflow rather than everyone (or every session) invoking the underlying tools slightly
+differently.
+
+One-time setup (adding `scripts/` to `PATH`) is documented in `scripts/README.md`, not
+duplicated here.
 
 ## What Cannot Be Honestly Derived (Unresolved)
 

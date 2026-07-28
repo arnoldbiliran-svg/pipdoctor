@@ -264,6 +264,107 @@ Deliberately excluded from scope, confirmed during Validation and Implementation
 - Splitting a recurring Identity into separate sequential cases if it resolves and is logged again later —
   v1 treats all entries sharing an Identity as one continuous case regardless of time gaps.
 
+## Session #13
+
+Capability introduced:
+
+**Prescription v1** — see `ADR-007 (The Prescription Domain)` for the full design record. Began as a
+narrower request (structure the Suggested Action, let risk influence it) and grew, through explicit design
+discussion, into a first-class domain concept: Prescription answers "how to act," distinct from
+Recommendation ("whether to act"), and is a frozen, immutable snapshot — the same family as Opportunity
+Signature, not the same family as Case History's live-recomputed summary.
+
+EOS Phase 1 Validation tested, and disproved, the Roadmap's prior implicit assumption that a Prescription
+capability would need Case Lifecycle or Opportunity Identity — Prescription v1 depends only on live
+Diagnosis output. `ROADMAP.md`'s "Prescription Engine" entry was split into **Prescription v1
+(Implemented)** and the broader **Prescription Lifecycle (Planned)**, mirroring the Case Engine split from
+Session #12. `ADR-004 (Prescription Lifecycle)` received a follow-up note rather than a rewrite — it
+continues to correctly describe the still-unbuilt lifecycle capability; Prescription v1 needed its own ADR
+because it is a different, now-implemented, capability.
+
+Implementation:
+
+```
+src/lib/prescription.js
+```
+
+Depends only on Diagnosis output (`bias`, `confidence`, `riskLevel`, active confluences). Does not depend
+on Opportunity Signature, Similarity, or Case History.
+
+Deliberately excluded from v1 scope, confirmed during validation and planning:
+
+- Position Size and Risk:Reward — Derived Metrics, computed live from Prescription's frozen fields, never
+  stored redundantly (verified: `calcRR` is a pure, lossless function of `entry`/`stop`/`target` alone;
+  `calcPositionSize` requires trader capital inputs that are not intrinsic to the market setup).
+- Migrating `entry`/`stop`/`target` out of their existing top-level Journal Entry fields into the new
+  `prescription` object — architectural alignment, not a dependency of the validated capability. Explicitly
+  deferred; Prescription v1 keeps the domain's final name from day one regardless.
+- Any risk-driven override of `recommendation` — `riskFlag` is a modifier only. If the future Evidence
+  Engine later shows risk-flagged recommendations underperform, that would be the evidence to justify an
+  override; none exists yet.
+- Trader Decision (`traderAction: "entered" | "skipped"`) — reserved in the eventual data model, not built.
+
+Integrated into `App.jsx` (`handleLog()`) and `JournalPanel.jsx`, closing the original gap this session
+started from: the recommendation was already being recorded, just never surfaced or structured.
+
+## Session #14
+
+Two closely related increments, the second discovered directly by validating the first.
+
+**FX Instrument Expansion:** `pairMeta` (Live-mode configuration) expanded from 4 to 16 pairs. Demo mode's
+hand-authored `pairs` array deliberately left at 4 — extending it would require authoring believable
+market scenarios per pair, a content task disproportionate to "expand the pair list," and out of scope by
+explicit agreement. Verified that every consumer of the pair list (`buildLivePair.js`, `newsRisk.js`, the
+pair selector, `useLiveMarketData.js`) already generalizes to an arbitrary pair list with zero changes
+required.
+
+**Live/Demo Pipeline Separation:** Phase 4 validation of the FX expansion found a real regression —
+selecting any newly-added pair crashed the app (`Cannot read properties of undefined (reading
+'confluences')`). Root cause, confirmed by tracing the exact data flow rather than assumed: `pair = live ?
+liveData[selectedId] ?? mockPair : mockPair` treated `mockPair` as an implicit, undocumented loading-state
+placeholder — an assumption that only held while `pairMeta` and `mockPairs` stayed in lockstep. Rather than
+patch around the crash, Live mode's dependency on Demo fixtures was removed entirely: `pair = live ?
+liveData[selectedId] : mockPair`, with the diagnostic board rendering only once a real `pair` exists, and
+`StatusBanner.jsx` rewritten to an explicit Loading/Error/Available model, replacing the old
+`usingFallback`/"showing demo data instead" messaging.
+
+This leaves Demo mode as a genuinely isolated, self-contained pipeline for the first time — and is
+recorded here as the deliberate first step toward Demo's longer-term evolution into a Scenario Simulator,
+a direction discussed but explicitly not built toward yet.
+
+Verified, via direct tracing rather than assumption, that no code path could display a previously-selected
+pair's diagnosis after switching to a new one — `pair` has no independent state and is recomputed fresh
+from `selectedId` every render.
+
+**Known follow-up, deliberately deferred, not fixed in this session:** `useLiveMarketData.js`'s `error`
+state is shared, not keyed per-pair, and can outlive the pair it belongs to when a cache-hit skips clearing
+it — a presentation issue, not a data-correctness one, tracked as its own future increment.
+
+## Session #15
+
+Capability introduced, explicitly classified as engineering infrastructure, not a product capability — no
+ADR, no Roadmap entry, per direct instruction:
+
+**PipDoctor Developer Toolkit (PDT)** — three small, dependency-free Node scripts (`start-pipdoctor`,
+`verify-pipdoctor`, `status-pipdoctor`) under `scripts/`, intended as the canonical engineering entry point
+going forward, superseding raw `npm run dev`/`npm run build` invocations for both human and AI
+collaborators. Deliberately self-contained rather than sharing a helper module — "duplication first,
+abstraction second," per explicit instruction; a shared `lib/checks.mjs` remains a valid future extraction
+if real duplication pain emerges.
+
+`start-pipdoctor` is the one command with a deliberate, non-obvious behavioral commitment: it runs a full
+production build before launching the dev server, and refuses to start if the build fails — favoring
+engineering consistency over startup speed while the project is evolving quickly. Verified directly, not
+assumed: intentionally broke the build and confirmed `start-pipdoctor` exits without ever reaching
+`npm run dev`.
+
+Phase 0 review for this capability surfaced a significant, previously undiscovered finding, unrelated to
+the toolkit itself: an entire second documentation set (`docs/00–19` plus a frozen "Engineering Handbook
+v1.0") exists, inconsistent with `engineering/`'s actively-maintained bootstrap/architecture/standards
+docs — e.g. `docs/10-Repository-Guidelines.md` states no Git repository exists, and `docs/16-
+Troubleshooting.md` documents the demo-fallback behavior Session #14 deliberately removed. Recorded as an
+observation, per explicit instruction not to reconcile or rewrite `docs/` during this increment.
+
 ---
 
 # Current Domain Model
@@ -403,6 +504,46 @@ Properties:
 
 ---
 
+## Prescription v1
+
+Responsibility:
+
+Represent the complete treatment plan PipDoctor recommended for a logged Opportunity, frozen at the
+moment of logging.
+
+Question answered:
+
+```
+What did PipDoctor actually prescribe at that moment — and how, distinct from whether?
+```
+
+Representation:
+
+```javascript
+buildPrescription(diagnosis)
+// -> { recommendation, riskFlag, reasoning, displayText, color, entry, stop, target }
+```
+
+Properties:
+
+• immutable, frozen at logging time — same family as Opportunity Signature, not Case History
+
+• depends only on Diagnosis output — no dependency on Identity, Case History, or Case Lifecycle
+
+• Recommendation ("whether to act") is one field inside Prescription ("how to act"), not a synonym for it
+
+• no Position Size or Risk:Reward responsibility — Derived Metrics, computed live, never frozen
+
+• no risk-override responsibility — `riskFlag` is a modifier, never changes `recommendation`
+
+• Entry/Stop/Target remain top-level Journal Entry fields for this increment, by deliberate choice —
+  architectural alignment with `ADR-007`'s full definition, not a dependency of this increment
+
+• integrated at the application level (Session #13), extending the existing Opportunity Lookup indicator
+  with a structured, colored recommendation display
+
+---
+
 # Engineering Principles
 
 The following principles have emerged through implementation.
@@ -447,7 +588,8 @@ Domain decisions come first.
 
 # Current Roadmap
 
-High level roadmap (corrected twice now — see `ROADMAP.md` for the full explanation of each correction):
+High level roadmap (corrected three times now — see `ROADMAP.md` for the full explanation of each
+correction):
 
 ```
 Opportunity Identity
@@ -465,17 +607,37 @@ Opportunity Similarity      └───────────────► 
                                               Case Lifecycle
                                               (Planned — may depend on
                                                Opportunity Similarity)
+
+Diagnosis (pre-existing)
+        │
+        ▼
+Prescription v1
+(complete, integrated — depends only on Diagnosis,
+ NOT on Identity, Case History, or Case Lifecycle)
+        │
+        ▼
+Prescription Lifecycle (broader)
+(Planned — may depend on Case Lifecycle;
+ not validated, not assumed)
 ```
 
-Identity, Signature, Lookup, and Case History v1 are complete. Lookup and Case History are both
-integrated at the application level.
+Identity, Signature, Lookup, Case History v1, and Prescription v1 are all complete. Lookup, Case History,
+and Prescription are all integrated at the application level.
 
 Opportunity Similarity was reviewed in Session #09 and deferred pending a validated consumer. Session #10
 confirmed Lookup did not create that consumer. Session #12 confirmed Case History v1 did not need it
 either — only the broader, not-yet-built Case Engine capability (cross-Identity continuity) may still
-depend on it.
+depend on it. Session #13 separately confirmed Prescription v1 depends on none of the Identity/Case
+branch at all — it sits on its own root, fed only by Diagnosis.
 
 The next candidate capability is not yet declared. It is subject to its own Phase 0 Capability Review.
+
+**Note on scope:** the FX Instrument Expansion, Live/Demo Pipeline Separation (Session #14), and the
+PipDoctor Developer Toolkit (Session #15) do not appear above. The first two were a scope/configuration
+expansion and an architectural correction, respectively — neither introduced a new domain concept
+requiring its own Roadmap entry. PDT is explicitly classified as engineering infrastructure, not a product
+capability, and is deliberately excluded from this Roadmap by direct instruction — see `engineering/
+standards/GIT_STANDARD.md` for its documentation instead.
 
 ---
 
@@ -497,22 +659,50 @@ Completed:
 
 ✓ Engineering bootstrap documentation
 
-✓ Architecture Decision Records (`ADR-001`–`ADR-006`, `engineering/architecture/`)
+✓ Architecture Decision Records (`ADR-001`–`ADR-007`, `engineering/architecture/`)
 
 ✓ Engineering Standards (`CODING_STANDARD.md`, `DOCUMENTATION_STANDARD.md`, `GIT_STANDARD.md`,
   `UI_GUIDELINES.md`, `engineering/standards/`)
 
+✓ Prescription v1 (integrated)
+
+✓ FX Instrument Expansion (Live mode: 16 pairs; Demo mode: unchanged at 4, by deliberate scope decision)
+
+✓ Live/Demo Pipeline Separation (Live mode no longer depends on Demo fixtures at all)
+
+Engineering infrastructure (not a product capability — no Roadmap or Domain Model entry, by explicit
+classification):
+
+• PipDoctor Developer Toolkit (PDT) — `start-pipdoctor`, `verify-pipdoctor`, `status-pipdoctor`
+  (`scripts/`). Documented in `engineering/standards/GIT_STANDARD.md`, not this Roadmap.
+
 Maintenance (not a capability — no Roadmap or Domain Model entry):
+
+• Trusted History Consolidation. `DOMAIN_MODEL.md` formalized Journal Entry as a Core Domain Concept
+  (previously referenced in vocabulary lists without being defined), and `useJournal.js` outcome statistics
+  moved to `getTrustedHistory(entries)`. This happened between Sessions #11 and #12 but was never
+  cross-referenced from this document or `SESSION_HISTORY.md` until Session #13 found and corrected a
+  stale claim that repeated the pre-fix state as if still current — see `SESSION_HISTORY.md`'s "Evolution
+  of the Domain" section for the full correction. See `CHANGELOG.md` for the original record.
 
 • Outcome record consolidation. `useJournal.js` and `backtest.js` had independently duplicated the same
   win/loss/decisive computation; both now share `src/analysis/outcomeRecord.js`. Behavior unchanged. See
   `CHANGELOG.md` ("Maintenance — Outcome Record Consolidation") for the full record.
 
-Still empty, not yet reconstructed (out of scope for Session #12, flagged for a future pass):
+Still empty, not yet reconstructed (flagged for a future pass):
 
 • `engineering/architecture/COMPONENTS.md`, `DATA_FLOW.md`, `DOMAIN_MODEL.md`
 
 • `engineering/releases/DEPLOYMENT.md`, `RELEASE_PROCESS.md`, `VERSIONING.md`
+
+A second, older documentation set exists and is inconsistent with the above (found during Session #15's
+Phase 0 review, recorded as an observation, not reconciled per explicit instruction):
+
+• `docs/00`–`19` plus a frozen "Engineering Handbook v1.0" (docx/pdf), covering Sessions #01–#08 only.
+  Contains real, still-useful reference material alongside confirmed-stale entries (e.g. `docs/10` states
+  no Git repository exists; `docs/16` documents the demo-fallback behavior Session #14 removed).
+  `README.md` at the repository root has at least one of the same stale claims. Reviewing and reconciling
+  this set is its own future documentation-maintenance task, not yet scheduled.
 
 Pending:
 
@@ -522,9 +712,13 @@ Pending:
 
 • Case Lifecycle
 
-• Prescription workflow expansion
+• Prescription Lifecycle (broader capability — position/broker state, scale/close/reassess)
 
-• Clinical analytics
+• Clinical analytics / Evidence Engine naming decision (raised Session #13, deliberately deferred)
+
+• `pairMeta`/`demoPairs` file split (agreed Session #14, deliberately deferred as its own increment)
+
+• Stale `error` state fix in `useLiveMarketData.js` (found Session #14, deliberately deferred)
 
 ---
 
@@ -548,49 +742,53 @@ Favor incremental evolution over speculative architecture.
 
 Engineering Session:
 
-**#12**
+**#15**
 
 Status:
 
-**Complete — Case History v1 implemented and integrated.** Session #12 began with a full-vision Capability
-Review (Product Vision / North Star against implementation), reconstructed `ADR-001`–`ADR-005` and all
-four Engineering Standards documents (all found empty), then ran EOS Phase 1 Validation and Phase 2
-Implementation Planning for a Case capability before implementing Case History v1. See `SESSION_HISTORY.md`
-for the full review.
-
-One prior non-capability finding from Session #11 (Opportunity Lookup's indicator surfaced only on the
-Diagnose tab, not the Journal) remains unacted on — Case History v1's integration followed the same
-pattern (Diagnose tab only) for the same reason: no validated need yet for a second surface.
+**Complete — Prescription v1 implemented, FX Instrument Expansion and Live/Demo Pipeline Separation
+implemented, PipDoctor Developer Toolkit (PDT) implemented.** Three sessions, each closing with its own
+Phase 4/5: Session #13 (Prescription v1, `ADR-007`), Session #14 (FX expansion, plus the Live/Demo
+separation found necessary during its own Phase 4 validation), Session #15 (PDT, classified as engineering
+infrastructure — no ADR, no Roadmap entry, by explicit instruction). See `SESSION_HISTORY.md` for the full
+narrative of each.
 
 Architecture Status:
 
-Changed for the first time since Session #10: **Case History v1** (`src/lib/caseHistory.js`) added,
-integrated into `App.jsx` and `DiagnosisReport.jsx`. `ADR-006 Case History.md` records the full decision.
+Changed twice since Session #12: **Prescription v1** (`src/lib/prescription.js`) added, integrated into
+`App.jsx` and `JournalPanel.jsx` — `ADR-007 (The Prescription Domain)` records the full decision; `ADR-004`
+received a follow-up note rather than a rewrite. Separately, `App.jsx`'s pair-resolution logic changed
+structurally (Live mode no longer falls back to Demo fixtures under any condition) and `StatusBanner.jsx`
+was rewritten to an explicit Loading/Error/Available model. No ADR was written for the Live/Demo
+separation — it is an implementation correction, not a new domain concept.
 
 Known Technical Debt:
 
-**No new technical debt introduced by Session #12.** One documentation defect was found and corrected:
-`ROADMAP.md` stated Case Engine depended on Opportunity Identity, Signature, and Similarity before any
-implementation existed to test that claim against. EOS Phase 1 Validation tested it directly and found
-Case History v1 needs only Identity and the Journal. `ROADMAP.md` and this document were corrected
-accordingly — the broader Case Engine capability (cross-Identity continuity) may still depend on
-Similarity; that part of the original claim was not disproven, only correctly scoped to a capability not
-yet built.
+**One new item, found and deliberately deferred, not fixed, during Session #14:** `useLiveMarketData.js`'s
+`error` state is shared, not keyed per-pair, and a cache-hit early return can skip clearing it — a stale
+error message can outlive the pair it belongs to. Presentation issue, not a data-correctness one. Tracked
+as its own future increment, per explicit instruction to keep it separate from the session that found it.
 
-Two prior known items remain as previously recorded: the Session #09 Signature `bias` canonicalization
-fix, and the Session #10 linear-to-branching dependency-graph correction (see prior session history for
-detail, not repeated here).
+Two items agreed but not yet executed: the `pairMeta`/`demoPairs` file split (Session #14) and the Evidence
+Engine vs. Clinical Analytics Roadmap naming decision (Session #13) — both deliberately deferred, both
+still open.
 
-Separately (not a Session, not technical debt): a duplicated business rule was consolidated as a
-maintenance task between Sessions #10 and #11 — see `CHANGELOG.md`, "Maintenance — Outcome Record
-Consolidation."
+A significant documentation finding from Session #15, not itself technical debt in the code: a second,
+older documentation set (`docs/00`–`19`, plus a frozen "Engineering Handbook v1.0") exists, contains
+confirmed-stale claims (git non-existence, removed demo-fallback behavior), and has not been reconciled
+with `engineering/`'s actively-maintained docs. Recorded as an observation; reconciling it is its own
+future documentation-maintenance task, explicitly out of scope for the sessions that found it.
+
+All items previously recorded through Session #12 remain as previously documented (see prior session
+history for detail, not repeated here).
 
 ---
 
 # Next Expected Session
 
-No session is scheduled. Session #12 completed Case History v1 and its documentation; active development
-is intentionally paused again until a genuine need drives the next capability.
+No session is scheduled. Sessions #13–#15 completed Prescription v1, the FX Instrument Expansion, the
+Live/Demo Pipeline Separation, and the PipDoctor Developer Toolkit, together with their documentation.
+Active development is intentionally paused again until a genuine need drives the next capability.
 
 The next session should begin only when one of the following occurs — not on a schedule, and not because
 a Planned capability is next in the Roadmap's list:
@@ -600,9 +798,17 @@ a Planned capability is next in the Roadmap's list:
 3. A refinement of the Product Vision introduces a capability not yet represented in the domain.
 
 When one of those occurs, begin with EOS Phase 0 — Capability Review, conducted directly against the
-repository as it exists at that time, the same discipline applied in Sessions #11 and #12. No candidate
+repository as it exists at that time, the same discipline applied in every session since #11. No candidate
 should be pre-declared, including Opportunity Similarity, the broader Case Engine (cross-Identity
-continuity), Case Lifecycle, and Prescription Engine — each remains Planned, not queued. Note also the
-still-empty `engineering/architecture/{COMPONENTS,DATA_FLOW,DOMAIN_MODEL}.md` and
-`engineering/releases/*.md` — reconstructing these is a legitimate, low-risk candidate for a future
-documentation-only session, independent of the next capability decision.
+continuity), Case Lifecycle, and Prescription Lifecycle — each remains Planned, not queued.
+
+Several small, already-agreed items remain genuinely available to pick up independently of any new
+capability decision, whenever convenient:
+
+- The `pairMeta`/`demoPairs` file split (Session #14).
+- The stale shared `error` state fix in `useLiveMarketData.js` (Session #14).
+- The Evidence Engine vs. Clinical Analytics Roadmap naming decision (Session #13).
+- Reconstructing the still-empty `engineering/architecture/{COMPONENTS,DATA_FLOW,DOMAIN_MODEL}.md` and
+  `engineering/releases/*.md`.
+- Reviewing and reconciling the older `docs/` documentation set found during Session #15.
+

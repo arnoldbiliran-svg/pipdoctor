@@ -390,6 +390,182 @@ rather than being rushed alongside an implementation session.
 
 ---
 
+# Engineering Session #13 — The Prescription Domain
+
+Session #13 began as something much narrower: manual validation after Session #12 surfaced what looked
+like a missing capability — "the Suggested Action isn't preserved in the Journal." Testing that claim
+against the actual code, rather than accepting it, found it wasn't quite accurate: `diagnosis.action` had
+been written into every Journal entry all along. The real, validated gaps were narrower and more specific
+— it was never surfaced in the Journal UI, it was free prose rather than a structured category, and most
+significantly, `deriveAction()` had no risk-override path at all: a high-confidence setup always returned
+the same recommendation regardless of `riskLevel`, even with a major news release imminent.
+
+Working through the fix for these three gaps grew into something larger, entirely through design
+conversation rather than any single decision: `ADR-004`, written the prior session, had already concluded
+independently that the recommendation text conceptually belonged to Prescription, not Diagnose. What began
+as "structure the Recommendation" became, through several rounds of refinement, the recognition of
+**Prescription** as a first-class domain object — Recommendation answers "whether to act," Prescription
+answers "how to act," and a Prescription is the complete treatment plan: Entry, Stop, Target, together
+with the recommendation category, its risk flag, reasoning, and display styling.
+
+A six-stage clinical pipeline emerged from this discussion, not invented so much as named: Symptoms →
+Diagnosis → Prescription → Trader Decision → Outcome → Evidence. Four of the six already existed in some
+form before this session (Symptoms as the unnamed confluence array, Diagnosis, and Outcome). Prescription
+is the piece this session built; Trader Decision was reserved in the data model but deliberately not wired
+into any UI, following the same discipline Signature and Case History's own deferred fields already
+established.
+
+EOS Phase 1 Validation tested the Roadmap's implicit assumption that a Prescription capability would need
+Case Lifecycle or Opportunity Identity, and found it did not hold — Prescription v1 depends only on live
+Diagnosis output. A stronger design boundary was drawn than originally planned: Position Size and Risk:Reward
+were kept entirely outside Prescription, on the reasoning that Entry/Stop/Target describe the market
+opportunity while Position Size describes the trader's capital — the same setup, logged from a $500 account
+or a $25,000 account, should produce an identical Prescription. This was verified directly, not assumed:
+`calcRR` is a pure, lossless function of `entry`/`stop`/`target` alone, while `calcPositionSize` structurally
+requires trader-supplied capital inputs that cannot be recovered from Prescription's fields under any
+circumstance.
+
+One architectural principle was singled out for explicit treatment, at the requester's insistence, because
+it governs everything downstream: a Prescription is immutable once logged. Historical Prescriptions must
+never be recomputed when diagnostic algorithms evolve — the future Evidence Engine must always evaluate
+what PipDoctor actually prescribed at the time, never what the current version would prescribe today. This
+is the same principle Opportunity Signature already established for its own frozen snapshot, extended
+explicitly to Prescription and stated as the reason Evidence must be a retrospective analytical layer,
+built only from immutable historical records, rather than part of the real-time diagnostic pipeline itself.
+
+`ADR-007 (The Prescription Domain)` was drafted as `Status: Proposed`, refined across several rounds (a
+Recommendation-vs-Prescription distinction, an explanation of why Evidence is deliberately the pipeline's
+last stage), and promoted to `Accepted` only once no further architectural concerns remained — the same
+two-stage ADR lifecycle Case History's own reconstruction established as a pattern worth reusing.
+
+EOS Phase 2 Implementation Planning then found the increment was smaller even than the validated scope
+suggested: no shared helper module was needed at all, and the position-sizing math already had a direct
+header comment — "Position sizing helper for the Prescription panel" — that had been sitting in the
+codebase the whole time, unread until this session.
+
+**Result: Prescription v1 implemented and integrated.** `src/lib/prescription.js` — `buildPrescription
+(diagnosis)`, a pure function with zero dependency on Identity, Case History, or Similarity — was added,
+verified via 13 direct assertions covering every recommendation category, the risk-flag/category
+independence, and specifically the case that mattered architecturally: a Bearish, high-confidence setup
+renders `rx-enter` (green), confirming color tracks recommendation quality, not market direction. Integrated
+into `App.jsx` and `JournalPanel.jsx`, closing the gap this session started from. `ROADMAP.md`'s
+"Prescription Engine" entry was split into **Prescription v1 (Implemented)** and the broader **Prescription
+Lifecycle (Planned)** — the same split pattern Case Engine received in Session #12. `ADR-004` received a
+follow-up note rather than a rewrite: it continues to accurately describe the still-unbuilt lifecycle
+capability; Prescription v1 needed its own ADR because it is a different, now-real capability.
+
+Deliberately deferred, named rather than silently decided: migrating `entry`/`stop`/`target` out of their
+existing top-level Journal Entry fields into the new `prescription` object. This is architectural alignment
+with `ADR-007`'s full definition, not a dependency of the validated capability — real consumers
+(`checkOutcome.js`, `JournalPanel.jsx`) already read those fields at the top level, and moving them is a
+scoped migration for its own future increment. Prescription v1 keeps the domain's final name from day one
+regardless of this deferral, rather than being named provisionally and renamed later — the same instinct
+that kept "Case History" honestly scoped rather than calling a validated slice "Case Engine" prematurely,
+applied in the opposite direction this time: name it correctly now, migrate the remaining fields later.
+
+---
+
+# Engineering Session #14 — FX Instrument Expansion and the Live/Demo Pipeline Separation
+
+Session #14 opened as a straightforward scope expansion: broaden PipDoctor's supported FX pairs from 4 to
+16, to reduce how often testing had to wait for a suitable setup to appear. EOS Phase 0 found the
+repository already had everything needed for this to be nearly free — every consumer of the pair list
+(`buildLivePair.js`, `newsRisk.js`, the pair selector, `useLiveMarketData.js`) already generalized to an
+arbitrary pair list, verified directly rather than assumed. The one real finding: `pairMeta` (Live-mode
+configuration) and `pairs` (Demo mode's hand-authored scenarios) were different *kinds* of things sharing
+one file, not two views of the same dataset — expanding one without the other was a legitimate, validated
+scope decision, not an oversight, but it did leave the file's internal organization looking less honest
+than before.
+
+Phase 4 validation of that expansion found a real regression: selecting any of the newly-added pairs
+crashed the application (`Cannot read properties of undefined (reading 'confluences')`). Investigated
+before any fix was proposed, per instruction: the exact data flow was traced line by line, not guessed at.
+Root cause: `pair = live ? liveData[selectedId] ?? mockPair : mockPair` had always treated `mockPair` as an
+implicit, undocumented loading-state placeholder — an assumption that only ever held because `pairMeta` and
+`mockPairs` had stayed in lockstep until this session's own change broke it. `StatusBanner.jsx`'s existing
+`usingFallback` messaging ("Showing demo data for this pair instead") turned out to be a real, if
+incomplete, acknowledgment that this coupling already existed and had a cost — even for the original four
+pairs, a slow or failed live fetch could silently show a fully-rendered diagnosis computed from demo
+fixtures, with only a small banner as the tell.
+
+Rather than patch around the crash with defensive null checks, the underlying coupling was removed
+entirely: Live mode's `pair` now comes exclusively from `liveData`, never from `mockPairs`, under any
+condition. The entire diagnostic board renders only once a real `pair` exists — no downstream component
+needed any null-awareness added to it, because the null-safety boundary lives in exactly one place in
+`App.jsx`. `StatusBanner.jsx` was rewritten to a plain three-state model: Loading, Error, Available,
+replacing the old fallback messaging since that behavior no longer exists. Verified directly, not assumed:
+a deliberately broken build confirmed `start-pipdoctor`-equivalent logic (at the time, still raw `npm run
+build`) correctly blocks; separately, the specific scenario of switching between two live pairs was traced
+to confirm no code path could ever display a previously-selected pair's stale diagnosis, since `pair` has
+no independent state and is recomputed fresh from `selectedId` on every render.
+
+One genuine finding was surfaced and deliberately not fixed: `useLiveMarketData.js`'s `error` state is
+shared, not keyed per-pair, and a cache-hit early return can skip clearing it — meaning a stale error
+message from one pair's failed fetch can outlive it and appear superimposed over a different, validly
+rendering pair. A presentation issue, not a data-correctness one, but real. Recorded and deferred as its own
+future increment, per explicit instruction to keep EOS discipline intact rather than fold a
+verification-time finding into the work that found it — the same discipline this project applied to the
+JPY-check triplication (`ADR-005`) and the Journal Entry domain-concept gap, both flagged repeatedly across
+many sessions without being silently patched in passing.
+
+**Result: FX Instrument Expansion and Live/Demo Pipeline Separation both implemented.** No ADR was written
+for either — the pair expansion is a scope/configuration change, and the pipeline separation is an
+implementation correction, not a new domain concept. This leaves Demo mode genuinely isolated for the first
+time, which was noted, not acted on, as a deliberate first step toward Demo's longer-term evolution into a
+Scenario Simulator.
+
+---
+
+# Engineering Session #15 — The PipDoctor Developer Toolkit (PDT)
+
+Session #15 introduced this project's first capability that isn't a product or domain concept at all: a
+developer workflow toolkit. EOS Phase 0 review, conducted the same way as every capability before it,
+surfaced something far larger than the toolkit itself — an entire second documentation set, `docs/00`–`19`
+plus a frozen "Engineering Handbook v1.0" (docx/pdf), that had never been read in any prior session of this
+project. Two concrete contradictions confirmed it was genuinely stale, not merely old: `docs/
+10-Repository-Guidelines.md` states no Git repository has been set up, and `docs/16-Troubleshooting.md`
+documents the demo-data-fallback behavior Session #14 had just deliberately removed. The Engineering
+Handbook explicitly calls itself "the authoritative engineering reference" while its own metadata states it
+was published after Session #08 — six sessions and several accepted ADRs out of date, a caution rather than
+a resource.
+
+Per explicit instruction, this finding was recorded as an observation, not reconciled or rewritten in this
+session — `engineering/` remains authoritative, `docs/` is historical material requiring its own future
+review, and this project's own repeated pattern (defer rather than silently fix a finding made during a
+different capability's work) applied here too, at documentation scale rather than code scale.
+
+EOS Phase 1 Validation tested each of the five originally-proposed commands against what already existed,
+rather than assuming all five needed new tooling, and found two (`start-pipdoctor`, `build-pipdoctor`)
+would have been pure duplication of existing `npm` scripts. Clarification narrowed and reshaped the actual
+scope: `start-pipdoctor` was not meant as a thin wrapper at all, but as the canonical engineering entry
+point — validation, dependency and environment checks, a production build, and only then the dev server,
+deliberately favoring engineering consistency over startup speed while the project continues evolving
+quickly. Phase 2 Implementation Planning proposed a shared helper module to avoid duplicating environment
+and git checks across three commands; this was deliberately overruled in favor of "duplication first,
+abstraction second" — three small, fully self-contained scripts under a flat `scripts/` directory, with an
+explicit instruction to extract a shared helper only once real duplication pain is demonstrated, not
+before.
+
+**Result: PDT implemented — `start-pipdoctor`, `verify-pipdoctor`, `status-pipdoctor`, all under
+`scripts/`.** Verified directly rather than assumed, including the one behavior that mattered most
+architecturally: a deliberately broken build was introduced, and `start-pipdoctor` was confirmed to exit
+before ever reaching `npm run dev` — the core design commitment this capability exists to deliver, not just
+described. Classified explicitly as engineering infrastructure, not a product capability — no ADR, no
+Roadmap entry, documented instead as a short entry in `engineering/standards/GIT_STANDARD.md`, at the
+requester's direction that the toolkit "live alongside our Engineering Standards as supporting tooling"
+rather than beside the product's domain concepts.
+
+A related but separate initiative was proposed and explicitly deferred in the same conversation: a
+"PipDoctor Knowledge Base," on reflection split into two genuinely different projects — an **Engineering
+Knowledge Base** (internal, inside this repository, EOS-governed, effectively an index sitting above
+`docs/`, `engineering/`, and `scripts/` rather than new content) and a **PipDoctor Academy** (external,
+trader- and student-facing curriculum material — a User Guide, a Trading Manual, an Instructor Guide —
+explicitly treated as a separate, non-engineering project, left for the requester to develop independently).
+Neither was built in this session; both were scoped only, at the requester's explicit direction to keep
+engineering and publishing work separate.
+
+---
+
 # Emerging Engineering Principles
 
 Throughout development, several recurring principles naturally emerged.
@@ -413,6 +589,14 @@ Among them:
 - The Roadmap is a catalogue of potential capabilities, not a queue.
 - A stated dependency is a hypothesis until an implementation has actually tested it.
 - Documentation that describes a decision is not a substitute for the decision having been validated.
+- Naming a concept correctly from day one is worth a smaller increment; renaming later is worth avoiding.
+- Immutable, point-in-time snapshots and live-recomputed aggregates are different families — a capability
+  should know which one it is before it's built.
+- A finding made while verifying one increment does not have to be fixed inside that increment.
+- Duplication first, abstraction second — an abstraction earns its existence the same way a capability
+  does, through demonstrated need, not anticipation.
+- Engineering infrastructure and product architecture are different domains and deserve different
+  documentation, even within the same repository.
 
 Collectively, these principles now guide architectural decision-making throughout the project.
 
@@ -430,13 +614,22 @@ Current first-class domain concepts include:
 - Opportunity Lookup
 - Case History
 - Diagnosis
+- Prescription
 - Journal Entry
 
-> **Note:** Journal Entry is listed here as it has been in prior revisions of this document, but it is not
-> yet formally defined as a Core Domain Concept in `DOMAIN_MODEL.md`. This gap predates Session #09 and was
-> not resolved during that session, as it was not a prerequisite for any capability reviewed. It remains an
-> open documentation item for a future session — and Session #12 confirmed it's still not resolved, even
-> though Case History now depends directly on Journal Entry's shape.
+> **Correction (Session #13):** every prior revision of this document, including this session's own
+> earlier draft of this exact note, stated that Journal Entry was "not yet formally defined as a Core
+> Domain Concept in `DOMAIN_MODEL.md`." That claim was true when Session #09 first recorded it, but it was
+> never re-checked against the actual document afterward — it was simply repeated, unverified, through
+> Session #12 and into this session's own first draft. `DOMAIN_MODEL.md` (`engineering/bootstrap/`)
+> **does** define Journal Entry in full — Definition, Responsibility, Representation, Characteristics, and
+> Derived Rules, the same structure every other domain concept receives — and has since the "Trusted
+> History Consolidation" maintenance entry in `CHANGELOG.md`, which happened between Session #11 and
+> Session #12 and explicitly added it. This is recorded here plainly, not quietly fixed, because it is
+> exactly the failure mode this project has repeatedly caught elsewhere (`docs/16-Troubleshooting.md`,
+> the frozen Engineering Handbook): a note that was accurate once, falsified by a later change, and
+> carried forward without anyone re-verifying it — this time, in this project's own documentation, by
+> this project's own author.
 
 Future concepts are expected to build naturally upon these foundations rather than replacing them.
 
@@ -445,12 +638,19 @@ Examples include:
 - Opportunity Similarity
 - Case Engine (broader — cross-Identity continuity)
 - Case Lifecycle
+- Prescription Lifecycle (broader — position/broker state, scale/close/reassess)
+- Trader Decision
 - Setup Classification
 
 > **Note (Session #12):** "Case" as a bare term was retired from this list in favor of the two distinct
 > concepts it turned out to describe — Case History (implemented, Session #12) and the broader Case Engine
 > (still Planned). Treating them as one undifferentiated future concept was itself part of what made the
 > Roadmap's dependency claim harder to validate.
+
+> **Note (Session #13):** the same pattern repeated with "Prescription Engine," split into Prescription v1
+> (implemented) and Prescription Lifecycle (still Planned) — see `ADR-007` and `ADR-004`'s follow-up note.
+> Trader Decision is listed here as reserved in the data model (`traderAction`) but genuinely unbuilt — no
+> UI, no validated need surfaced yet, deliberately not pre-declared as a queued capability.
 
 Each future capability is expected to justify its existence through the same validation process established by EOS.
 

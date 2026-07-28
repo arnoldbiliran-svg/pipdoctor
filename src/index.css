@@ -195,6 +195,51 @@ input:focus-visible {
   background: rgba(255, 107, 106, 0.06);
 }
 
+.check-progress {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(245, 166, 35, 0.05);
+}
+
+.check-progress-title {
+  margin: 0 0 8px;
+  color: var(--caution-amber);
+}
+
+.check-progress-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.check-progress-item {
+  padding: 2px 0;
+  color: var(--text-muted);
+}
+
+.check-progress-item.done {
+  color: var(--pulse-green);
+}
+
+.check-progress-item.error {
+  color: var(--risk-coral);
+}
+
+.check-progress-item.in-progress {
+  color: var(--caution-amber);
+}
+
+.check-progress-count {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
 .pulse-monitor {
   width: 100%;
   height: 34px;
@@ -259,12 +304,6 @@ input:focus-visible {
       "chart"
       "confluence"
       "prescription";
-  }
-
-  .modal-box {
-    width: 95vw;
-    height: 90vh;
-    padding: 16px 16px 20px;
   }
 }
 
@@ -346,6 +385,11 @@ input:focus-visible {
   margin-top: 12px;
   font-size: 11.5px;
   color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.modal-body .chart-legend {
+  margin-top: 0;
 }
 
 .chart-legend span {
@@ -509,35 +553,6 @@ input:focus-visible {
   padding: 6px 8px;
   font-family: var(--font-mono);
   width: 100px;
-}
-
-/* Prescription v1 (ADR-007) — recommendation display. Deliberately
-   separate class names from .diagnosis-badge's .bullish/.bearish/.neutral,
-   even though both reuse the same underlying color tokens: those classes
-   mean *direction*, these mean *recommendation quality*, and a Bearish,
-   high-confidence ENTER should read pulse-green here despite rendering
-   risk-coral as a direction badge elsewhere. Same tokens, different axis. */
-.rx-recommendation {
-  font-size: 12.5px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--bg-panel-raised);
-}
-
-.rx-recommendation.rx-enter {
-  color: var(--pulse-green);
-  border-color: var(--pulse-green-dim);
-}
-
-.rx-recommendation.rx-wait {
-  color: var(--caution-amber);
-  border-color: var(--caution-amber);
-}
-
-.rx-recommendation.rx-avoid {
-  color: var(--risk-coral);
-  border-color: var(--risk-coral);
 }
 
 /* ---------- Footer ---------- */
@@ -724,12 +739,6 @@ input:focus-visible {
   border-color: var(--text-muted);
 }
 
-.outcome-btn:not(.is-active) {
-  background: var(--bg-panel-raised);
-  color: var(--text-muted);
-  border-color: var(--line);
-}
-
 /* ---------- Modal ---------- */
 
 .modal-backdrop {
@@ -743,15 +752,27 @@ input:focus-visible {
   padding: 24px;
 }
 
+.modal-backdrop.maximized {
+  padding: 0;
+}
+
 .modal-box {
   background: var(--bg-panel);
   border: 1px solid var(--line);
   border-radius: 12px;
-  width: 92vw;
-  height: 90vh;
+  width: 94vw;
+  height: 92vh;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   padding: 20px 22px 24px;
+}
+
+.modal-box.maximized {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  border-radius: 0;
 }
 
 .modal-header {
@@ -768,6 +789,13 @@ input:focus-visible {
   font-family: var(--font-mono);
 }
 
+.modal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.modal-maximize,
 .modal-close {
   background: var(--bg-panel-raised);
   border: 1px solid var(--line);
@@ -782,16 +810,29 @@ input:focus-visible {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
+/* The chart is the focal point of this workspace (Product Refinement,
+   not Session — see CHANGELOG). It gets priority for available vertical
+   space; supporting sections (legend, detected pattern, signals) keep
+   their natural height instead of competing for room. min-height is a
+   deliberate floor so the chart can't be squeezed toward nothing even
+   with an unusually large amount of supporting content below it. */
 .candlestick-scroll {
   width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--bg-panel-raised);
   scrollbar-color: var(--pulse-green-dim) var(--bg-panel-raised);
   scrollbar-width: thin;
+  flex: 1 1 auto;
+  min-height: 320px;
+  display: flex;
 }
 
 .candlestick-scroll::-webkit-scrollbar {
@@ -809,17 +850,20 @@ input:focus-visible {
 
 .candlestick-scroll svg {
   display: block;
+  height: 100%;
 }
 
 .scroll-hint {
   font-size: 11px;
   color: var(--text-faint);
-  margin: 6px 0 0;
+  margin: 0;
   font-family: var(--font-mono);
+  flex-shrink: 0;
 }
 
 .modal-signals {
   margin-top: 6px;
+  flex-shrink: 0;
 }
 
 .pattern-summary {

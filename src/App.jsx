@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { pairs as mockPairs, pairMeta } from "./data/pairs.js";
+import { pairMeta, findDemoPair } from "./data/pairs.js";
 import { diagnose } from "./engine/diagnosticEngine.js";
 import { useLiveMarketData } from "./hooks/useLiveMarketData.js";
 import { useJournal } from "./hooks/useJournal.js";
@@ -7,8 +7,6 @@ import { fetchCandles, MarketDataError } from "./data/twelveDataClient.js";
 import { resolveOutcome } from "./analysis/checkOutcome.js";
 import { createOpportunityId } from "./lib/opportunityIdentity.js";
 import { findOpportunityMatches } from "./lib/opportunityLookup.js";
-import { buildCaseHistory } from "./lib/caseHistory.js";
-import { buildPrescription } from "./lib/prescription.js";
 import { getTrustedHistory } from "./analysis/journalTrust.js";
 
 import Header from "./components/Header.jsx";
@@ -20,10 +18,9 @@ import DiagnosisReport from "./components/DiagnosisReport.jsx";
 import PrescriptionPanel from "./components/PrescriptionPanel.jsx";
 import Disclaimer from "./components/Disclaimer.jsx";
 import StatusBanner from "./components/StatusBanner.jsx";
+import DemoUnavailablePanel from "./components/DemoUnavailablePanel.jsx";
 import JournalPanel from "./components/JournalPanel.jsx";
 import BacktestPanel from "./components/BacktestPanel.jsx";
-
-const EMPTY_DIAGNOSIS = { bias: "Neutral", confidence: 0, stars: 0, action: "", riskLevel: "Low", active: [] };
 
 export default function App() {
   const [view, setView] = useState("diagnose");
@@ -33,6 +30,7 @@ export default function App() {
 
   const [checking, setChecking] = useState(false);
   const [checkMessage, setCheckMessage] = useState(null);
+  const [checkProgress, setCheckProgress] = useState(null);
 
   const selectedMeta = pairMeta.find((p) => p.id === selectedId);
 
@@ -40,40 +38,21 @@ export default function App() {
     if (live) fetchOne(selectedMeta);
   }, [live, selectedMeta, fetchOne]);
 
-  const mockPair = mockPairs.find((p) => p.id === selectedId);
-  // Live mode's data pipeline is now fully independent of Demo's authored
-  // fixtures — `pair` is `undefined` whenever live data hasn't arrived
-  // (or failed to), and stays that way. It never falls back to mockPair.
-  // See this capability's own Phase 0 investigation for why the previous
-  // `liveData[selectedId] ?? mockPair` fallback was a latent bug, not a
-  // design to preserve: it only ever worked because pairMeta and
-  // mockPairs happened to stay in lockstep, an assumption FX instrument
-  // expansion broke.
-  const pair = live ? liveData[selectedId] : mockPair;
-
-  // Header/PulseMonitor render on every tab, regardless of whether a
-  // diagnosis currently exists (e.g. Live mode still loading). A neutral,
-  // well-formed default keeps them free of any null-awareness, the same
-  // way the board below stays free of it by simply not rendering without
-  // a real `pair` — the null-safety lives in exactly one place, not
-  // scattered across components.
-  const diagnosis = useMemo(() => (pair ? diagnose(pair) : EMPTY_DIAGNOSIS), [pair]);
-
-  // FX instrument expansion (Live mode only) — pairMeta now lists more
-  // pairs than the hand-authored `mockPairs` covers. Demo mode's selector
-  // must only offer pairs that actually have mock data, or selecting an
-  // unsupported one would hand `undefined` to every downstream component.
-  // Live mode has real data for all of pairMeta, so it's shown in full.
-  const selectablePairs = live
-    ? pairMeta
-    : pairMeta.filter((p) => mockPairs.some((mp) => mp.id === p.id));
+  // Explicit, not defensive: pair is null exactly when there is nothing
+  // to diagnose yet, for one of two distinct reasons — Demo mode has no
+  // bundled profile for this pair (see findDemoPair), or Live mode's
+  // fetch for this pair hasn't resolved yet. Live mode never falls back
+  // to demoPair; the two modes are fully independent (Phase 0 Domain
+  // Integrity Audit, see CHANGELOG.md).
+  const pair = live ? liveData[selectedId] ?? null : findDemoPair(selectedId);
+  const diagnosis = useMemo(() => (pair ? diagnose(pair) : null), [pair]);
 
   // Opportunity Identity is computed once per (pair, bias) and reused for
   // both display (Opportunity Lookup) and logging, rather than recomputed
-  // separately in each place.
+  // separately in each place. Both are null together with pair/diagnosis.
   const opportunityId = useMemo(
-    () => (pair ? createOpportunityId({ pairId: pair.id, bias: diagnosis.bias }) : null),
-    [pair, diagnosis.bias]
+    () => (pair && diagnosis ? createOpportunityId({ pairId: pair.id, bias: diagnosis.bias }) : null),
+    [pair, diagnosis]
   );
 
   // Opportunity Lookup v1 — exact-match only. This is informational, not a
@@ -84,14 +63,6 @@ export default function App() {
   const existingMatches = useMemo(
     () => (opportunityId ? findOpportunityMatches(getTrustedHistory(journal.entries), opportunityId) : []),
     [journal.entries, opportunityId]
-  );
-
-  // Case History v1 — a read-time summary over Opportunity Lookup's existing
-  // matches. Adds no new dependency beyond Identity and the Journal; see
-  // ADR-006 for the full validation record.
-  const caseHistory = useMemo(
-    () => (opportunityId ? buildCaseHistory(existingMatches, opportunityId) : null),
-    [existingMatches, opportunityId]
   );
 
   const handleLog = () => {
@@ -106,10 +77,6 @@ export default function App() {
       action: diagnosis.action,
       riskLevel: diagnosis.riskLevel,
       activeConfluenceLabels: diagnosis.active.map((c) => c.label),
-      // Prescription v1 (ADR-007) — recommendation-related fields only.
-      // Entry/Stop/Target intentionally stay top-level below, not nested
-      // here; see src/lib/prescription.js's header comment for why.
-      prescription: buildPrescription(diagnosis),
       entry: pair.entry,
       stop: pair.stop,
       target: pair.target,
@@ -141,16 +108,27 @@ export default function App() {
       (byPair[e.pairId] ??= []).push(e);
     });
 
+    const pairIds = Object.keys(byPair);
+    const pairNames = pairIds.map((id) => pairMeta.find((p) => p.id === id)?.name ?? id);
+    setCheckProgress({ total: pairIds.length, completed: [], current: pairNames[0] ?? null });
+
     let resolvedCount = 0;
     let wins = 0;
     let losses = 0;
     const fetchErrors = [];
 
-    for (const pairId of Object.keys(byPair)) {
+    for (let i = 0; i < pairIds.length; i++) {
+      const pairId = pairIds[i];
       const meta = pairMeta.find((p) => p.id === pairId);
       if (!meta) continue;
 
+      let status = "done";
+
       try {
+        // fetchCandles is automatically paced against Twelve Data's rate
+        // limit inside twelveDataClient.js — this loop doesn't need to
+        // know the policy or throttle itself. See CHANGELOG.md, Market
+        // Data Management Phase 1.
         const candles = await fetchCandles(meta.symbol, "1h", 200);
 
         for (const entry of byPair[pairId]) {
@@ -165,15 +143,23 @@ export default function App() {
           }
         }
       } catch (err) {
+        status = "error";
         fetchErrors.push(
           `${meta.name}: ${
             err instanceof MarketDataError ? err.message : "fetch failed"
           }`
         );
       }
+
+      setCheckProgress((prev) => ({
+        total: prev.total,
+        completed: [...prev.completed, { label: meta.name, status }],
+        current: pairNames[i + 1] ?? null,
+      }));
     }
 
     setChecking(false);
+    setCheckProgress(null);
 
     const skippedNote =
       skippedDemo > 0
@@ -198,21 +184,13 @@ export default function App() {
   return (
     <div className="app-shell">
       <Header
-        pairs={selectablePairs}
+        pairs={pairMeta}
         selectedId={selectedId}
         onSelect={setSelectedId}
-        confidence={diagnosis.confidence}
-        bias={diagnosis.bias}
+        confidence={diagnosis?.confidence ?? 0}
+        bias={diagnosis?.bias ?? "Neutral"}
         live={live}
-        onToggleLive={(next) => {
-          // Same guard as selectablePairs above, for the reverse path:
-          // switching back to Demo mode while a Live-only pair is
-          // selected would otherwise leave `pair` undefined.
-          if (!next && !mockPairs.some((mp) => mp.id === selectedId)) {
-            setSelectedId(mockPairs[0].id);
-          }
-          toggleLive(next);
-        }}
+        onToggleLive={toggleLive}
         onRefresh={() => fetchOne(selectedMeta, { force: true })}
         loading={loading}
       />
@@ -223,7 +201,9 @@ export default function App() {
         <>
           <StatusBanner live={live} loading={loading} error={error} pair={pair} />
 
-          {pair && (
+          {!live && !pair && <DemoUnavailablePanel pairName={selectedMeta.name} />}
+
+          {pair && diagnosis && (
             <div className="board">
               <VitalsPanel pair={pair} confidence={diagnosis.confidence} />
               <ChartRead pair={pair} diagnosis={diagnosis} />
@@ -233,7 +213,7 @@ export default function App() {
                 diagnosis={diagnosis}
                 onLog={handleLog}
                 onViewJournal={() => setView("journal")}
-                caseHistory={caseHistory}
+                existingLogCount={existingMatches.length}
               />
 
               <PrescriptionPanel pair={pair} />
@@ -251,6 +231,7 @@ export default function App() {
           onCheckPending={handleCheckPending}
           checking={checking}
           checkMessage={checkMessage}
+          checkProgress={checkProgress}
         />
       )}
 

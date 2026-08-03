@@ -25,6 +25,7 @@ and the format each one should follow.**
 | `engineering/WORKFLOW.md` | The standard human/AI engineering cycle (plan → review docs → implement → test → document → commit → push → deploy → verify) | Every engineering session |
 | `engineering/bootstrap/*` | Point-in-time project state: `README_FIRST`, `CURRENT_STATE`, `ROADMAP`, `SESSION_HISTORY`, `ENGINEERING_BRIEF`, `HANDOVER_CHECKLIST`, `DOMAIN_MODEL` | Onboarding a new session or a new engineer |
 | `engineering/architecture/*` | ADRs (`ADR-NNN Title.md`) plus `COMPONENTS.md`, `DATA_FLOW.md`, `DOMAIN_MODEL.md` | Recording *why* a specific design decision was made |
+| `engineering/incidents/*` | Engineering Incident records (`EI-NNN Title.md`) — regressions or losses discovered after the fact, where nothing was decided (contrast with an ADR) but something previously working or previously recorded stopped being true. Added following `EI-001`. | Anyone investigating why documented/expected behavior doesn't match the running application |
 | `engineering/standards/*` | This file and its siblings — durable engineering rules that don't change session to session | Every contributor |
 | `engineering/releases/*` | `DEPLOYMENT.md`, `RELEASE_PROCESS.md`, `VERSIONING.md` — currently empty; see Open Questions | Release-time reference |
 

@@ -82,6 +82,13 @@ buildCaseHistory(matchedEntries, opportunityId) => {
 
 ## Current / Future Consumers
 
+> **Incident note (added during workspace synchronization review, undated relative to original
+> ADR sessions):** the "Current" consumers below are no longer accurate as of commit `40e0ad0`.
+> `App.jsx` no longer computes or passes `caseHistory`. See `engineering/incidents/EI-001
+> Prescription and Case History Integration Loss.md` for the full investigation. Left
+> unmodified below per this project's own convention of recording corrections as notes rather
+> than silently rewriting prior claims.
+
 **Current:**
 - `App.jsx` — computes `caseHistory` via `buildCaseHistory(existingMatches, opportunityId)`,
   alongside the existing Opportunity Lookup computation.

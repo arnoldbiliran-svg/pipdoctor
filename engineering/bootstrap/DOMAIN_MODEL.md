@@ -447,13 +447,38 @@ Planned.
 
 Will translate Diagnosis into structured trading guidance.
 
+> **Update:** implemented as Prescription v1 — see `ADR-007 (The Prescription Domain)`. Left as
+> "Planned" here rather than silently promoted, since its integration into the running
+> application is not currently intact (`EI-001`); this document should not assert a status the
+> code doesn't support.
+
 ---
 
-## Analytics
+## Evidence
 
 Planned.
 
-Will evaluate historical diagnostic quality and decision outcomes.
+Will preserve, per historical case, the Diagnosis and Prescription that were produced, the
+Confluence basis behind them, and the eventual Outcome — one immutable record per case. The
+sixth and final stage of the clinical pipeline named in Session #13 (Symptoms → Diagnosis →
+Prescription → Trader Decision → Outcome → Evidence).
+
+> **Naming note (Session #16):** previously an unresolved ambiguity against "Clinical Analytics"
+> below — resolved as two layers, not competing names. See `ADR-008 (Evidence and Clinical
+> Analytics)`.
+
+---
+
+## Clinical Analytics
+
+Planned.
+
+Will evaluate historical diagnostic quality and decision outcomes, computed as an aggregate over
+many Evidence records rather than directly over raw Journal or Backtest entries.
+
+> **Naming note (Session #16):** this entry was previously named "Analytics" in this document.
+> Renamed to "Clinical Analytics" to match `ROADMAP.md` exactly, and clarified as depending on
+> Evidence rather than as a synonym for it. See `ADR-008 (Evidence and Clinical Analytics)`.
 
 ---
 

@@ -659,7 +659,7 @@ Completed:
 
 ✓ Engineering bootstrap documentation
 
-✓ Architecture Decision Records (`ADR-001`–`ADR-007`, `engineering/architecture/`)
+✓ Architecture Decision Records (`ADR-001`–`ADR-008`, `engineering/architecture/`)
 
 ✓ Engineering Standards (`CODING_STANDARD.md`, `DOCUMENTATION_STANDARD.md`, `GIT_STANDARD.md`,
   `UI_GUIDELINES.md`, `engineering/standards/`)
@@ -714,7 +714,12 @@ Pending:
 
 • Prescription Lifecycle (broader capability — position/broker state, scale/close/reassess)
 
-• Clinical analytics / Evidence Engine naming decision (raised Session #13, deliberately deferred)
+• ~~Clinical analytics / Evidence Engine naming decision (raised Session #13, deliberately deferred)~~
+  — **Resolved Session #16.** Not a naming collision after all: Evidence and Clinical Analytics are
+  layered, not competing — Evidence is the per-record layer (one historical Diagnosis/Prescription, its
+  Confluence basis, and its eventual Outcome, immutable once recorded); Clinical Analytics is the
+  aggregate layer computed over many Evidence records. See `ADR-008 (Evidence and Clinical Analytics)`.
+  Both remain Planned — this resolved the name and the boundary between them, not the implementation.
 
 • `pairMeta`/`demoPairs` file split (agreed Session #14, deliberately deferred as its own increment)
 
@@ -769,9 +774,10 @@ Known Technical Debt:
 error message can outlive the pair it belongs to. Presentation issue, not a data-correctness one. Tracked
 as its own future increment, per explicit instruction to keep it separate from the session that found it.
 
-Two items agreed but not yet executed: the `pairMeta`/`demoPairs` file split (Session #14) and the Evidence
-Engine vs. Clinical Analytics Roadmap naming decision (Session #13) — both deliberately deferred, both
-still open.
+One item agreed but not yet executed: the `pairMeta`/`demoPairs` file split (Session #14) — still
+deliberately deferred, still open. The Evidence Engine vs. Clinical Analytics Roadmap naming decision
+(Session #13) was resolved in Session #16 — see `ADR-008 (Evidence and Clinical Analytics)` — and is no
+longer open; both concepts remain unimplemented (Planned), only their names and boundary were decided.
 
 A significant documentation finding from Session #15, not itself technical debt in the code: a second,
 older documentation set (`docs/00`–`19`, plus a frozen "Engineering Handbook v1.0") exists, contains
@@ -807,7 +813,9 @@ capability decision, whenever convenient:
 
 - The `pairMeta`/`demoPairs` file split (Session #14).
 - The stale shared `error` state fix in `useLiveMarketData.js` (Session #14).
-- The Evidence Engine vs. Clinical Analytics Roadmap naming decision (Session #13).
+- ~~The Evidence Engine vs. Clinical Analytics Roadmap naming decision (Session #13).~~ Resolved Session
+  #16 — see `ADR-008`. Evidence (per-record) and Clinical Analytics (aggregate-over-Evidence) remain
+  Planned implementation work, now unblocked by a settled name and boundary.
 - Reconstructing the still-empty `engineering/architecture/{COMPONENTS,DATA_FLOW,DOMAIN_MODEL}.md` and
   `engineering/releases/*.md`.
 - Reviewing and reconciling the older `docs/` documentation set found during Session #15.

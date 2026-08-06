@@ -81,6 +81,13 @@ validated. The broader **Prescription Lifecycle** (position/broker state, `conti
 the original claim was not disproven, only correctly rescoped to a capability that hasn't been built. See
 `ADR-007 (The Prescription Domain)` for the full record.
 
+**Correction (Session #16):** the diagram above shows `Clinical Analytics` hanging beneath
+`Prescription Lifecycle`, implying a dependency between them. That was never validated and, per
+`ADR-008 (Evidence and Clinical Analytics)`, is not the actual dependency: Clinical Analytics
+depends on **Evidence** (itself dependent on Prescription v1, Confluence basis, and Outcome —
+see the Evidence entry below), not on Prescription Lifecycle. The two Planned capabilities sit
+on separate branches from Prescription v1, not one beneath the other.
+
 **Correction (Engineering Session #12):** the Roadmap previously depicted Case Engine as depending on
 Opportunity Identity, Opportunity Signature, and Opportunity Similarity before any implementation could
 begin. EOS Phase 1 Validation tested that assumption directly, the same way Session #10 tested Lookup's
@@ -351,21 +358,65 @@ accurately; it was Prescription v1 that needed its own, separate ADR (`ADR-007`)
 
 ---
 
-## Clinical Analytics
+## Evidence — Planned
+
+> **Naming note (Session #16):** this entry, and the "Clinical Analytics" entry below it, were the
+> subject of a naming decision deferred since Session #13 — see `ADR-008 (Evidence and Clinical
+> Analytics)`. They are not two names for one capability; they are two layers, resolved together rather
+> than one being renamed into the other.
 
 Purpose:
 
-Provide insights into historical decision quality.
+Provide a single, immutable record of one historical case: what was diagnosed, what was
+prescribed, the Confluence basis behind that Prescription, and — once resolved — the Outcome.
+This is the sixth and final stage of PipDoctor's clinical pipeline named in Session #13
+(Symptoms → Diagnosis → Prescription → Trader Decision → Outcome → Evidence), built only from
+already-immutable historical records rather than as part of the real-time diagnostic pipeline.
+
+Question answered:
+
+> **"What actually happened, and why did PipDoctor recommend it at the time?"**
+
+Depends upon:
+
+- Prescription v1 (implemented; integration currently broken, see `EI-001` — Evidence cannot
+  be built on top of a Prescription that isn't reachable from the running application)
+- Confluence basis / readings — not yet implemented. `src/analysis/buildLivePair.js` already
+  computes the raw values (EMA levels, Fibonacci level, price, etc.) behind every confluence's
+  `active` boolean; they are calculated and then discarded rather than attached to the
+  confluence object. Preserving them is the actual remaining gap, not new calculation.
+- Outcome — already implemented (`src/analysis/checkOutcome.js`, `src/analysis/backtest.js`),
+  but not currently persisted alongside the Diagnosis/Prescription/basis that produced it.
+
+No candidate implementation should be pre-declared beyond what's already validated above — per
+this Roadmap's standing discipline, applied the same way to every other Planned capability here.
+
+---
+
+## Clinical Analytics — Planned
+
+Purpose:
+
+Provide insights into historical decision quality, computed as an aggregate over many Evidence
+records rather than over raw Journal or Backtest output directly.
+
+Question answered:
+
+> **"What have we learned, across many cases, from the Evidence we've recorded?"**
 
 Possible capabilities include:
 
 - diagnostic accuracy
 - setup frequency
-- confidence distribution
+- confidence distribution (calibration — does an 80% confidence signal actually win ~80% of
+  the time?)
+- individual confluence performance
+- confluence combination performance
 - prescription outcomes
 - recurring market patterns
 
-Analytics should be built upon validated domain concepts rather than raw journal entries.
+Clinical Analytics should be built upon Evidence records — a validated domain concept — rather
+than directly upon raw Journal or Backtest entries.
 
 ---
 

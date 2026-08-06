@@ -566,6 +566,55 @@ engineering and publishing work separate.
 
 ---
 
+# Engineering Session #16 — Evidence and Clinical Analytics: A Layered Resolution
+
+Session #16 opened as a design review for a proposed "Explainable Decision Engine" — per-signal
+reasoning attached to every Diagnosis, plus Backtester-side aggregation to measure which
+confluences and confluence combinations actually predict outcomes. EOS Phase 0, conducted
+directly against the repository before any design discussion, found the proposal was not a new
+capability at all: `SESSION_HISTORY.md` already named a six-stage clinical pipeline ending in
+"Evidence," `ROADMAP.md` already carried a "Clinical Analytics" entry with nearly the same
+purpose, and `CURRENT_STATE.md` had carried an unresolved "Evidence Engine vs Clinical Analytics
+naming decision" as open technical debt since Session #13 — deferred again in #14 and #15.
+
+Rather than pick one name, `git log --reverse` was used to date both terms directly: `Clinical
+Analytics` entered in this repository's second commit (`6e18cb2`), before any domain modeling
+had happened; `Evidence` entered five commits later, in Session #13's own commit (`4179663`),
+as part of the same careful pass that produced Prescription as a first-class concept. Comparing
+their actual definitions side by side — Evidence: singular, per-case, retrospective validation
+of one Prescription; Clinical Analytics: plural, "insights into historical decision quality"
+across cases — surfaced a genuine, previously-unnoticed architectural distinction rather than a
+true naming collision: an early placeholder heading, never reconciled once later work produced a
+more precise term for part of what it was gesturing at.
+
+**Result:** Evidence and Clinical Analytics recorded as two layers, not competing names — Evidence
+the immutable per-case record (Symptoms, Diagnosis, Prescription, Confluence Basis, Trader
+Decision, Outcome, and eventually Lessons), Clinical Analytics the aggregate statistics layer
+computed *only* over Evidence records, formalized as a rule ("Clinical Analytics SHALL NEVER
+read from Diagnosis or Prescription directly") so that Clinical Analytics' output stays
+historically honest as `diagnosticEngine.js` itself continues to evolve. See `ADR-008 (Evidence
+and Clinical Analytics)` for the full record, including Responsibilities, Consequences, and
+Open Questions. This resolution was independently cross-checked by a second, separately-run
+review of the same repository before being finalized, which reached the same conclusion by the
+same method and contributed the fuller Evidence record shape and the explicit isolation rule.
+
+Both concepts remain **Planned** — this session resolved naming and architectural boundary only,
+per explicit instruction to settle the question before any implementation begins. Confluence
+Basis and Backtest-level Signal Attribution (the two implementation-facing ADRs this naming
+decision was blocking) remain future work, sequenced after this ADR rather than folded into it.
+One dependency worth flagging plainly: Evidence's design depends on Prescription v1, which
+`EI-001` (recorded the same review cycle as this session) found is implemented but not currently
+reachable from the running application — Evidence cannot be meaningfully *built*, only designed,
+until that regression is addressed.
+
+`CURRENT_STATE.md`, `ROADMAP.md`, and `DOMAIN_MODEL.md` were each updated in this same session to
+reflect the resolution consistently — the Roadmap's existing dependency diagram, which showed
+Clinical Analytics hanging beneath Prescription Lifecycle (never a validated dependency), was
+corrected via a Session #16 note following this document's own established correction pattern,
+rather than by silently redrawing the diagram.
+
+---
+
 # Emerging Engineering Principles
 
 Throughout development, several recurring principles naturally emerged.

@@ -1,60 +1,79 @@
-#!/usr/bin/env node
-// status-pipdoctor — pure inspection of PipDoctor's local engineering state.
-// Never modifies anything, never starts anything. Read-only by design.
-//
-// Resolves its own repo root from this file's location (not the caller's
-// current directory), so it behaves identically no matter where it's
-// invoked from once it's on PATH.
+#!/usr/bin/env bash
+#
+# status-pipdoctor — pure, read-only engineering awareness.
+#
+# Never modifies anything, never starts anything, never runs a build (that's
+# verify-pipdoctor's job). This is the dashboard requested as
+# "engineering-console.sh" in Session #17 — kept under the existing
+# status-pipdoctor name rather than shipped as a second, separate script,
+# since the two had identical scope (non-launching, read-only awareness) and
+# would otherwise have duplicated the same git-state logic. See
+# SESSION_HISTORY.md Session #17 for the reasoning.
+#
+# Migrated from Node to Bash the same session, as part of standardizing the
+# toolkit on one language.
 
-import { existsSync } from "node:fs";
-import { execSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib/common.sh"
+cd "$PROJECT_ROOT"
 
-const REPO_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+pipdoctor_banner "PIPDOCTOR ENGINEERING CONSOLE"
+echo
 
-function line(mark, label, detail) {
-  console.log(`${mark} ${label}${detail ? " — " + detail : ""}`);
-}
+# "Repository: Healthy / Issues detected" is a real signal, not a vibe —
+# it's exactly the same structural checks verify-pipdoctor treats as
+# blocking (docs/, engineering/ and its four subfolders), just without
+# running the build. A quick console shouldn't need to build the project
+# to tell you docs/ is missing.
+repo_healthy=1
+[ -d "$PROJECT_ROOT/docs" ] || repo_healthy=0
+[ -d "$PROJECT_ROOT/engineering" ] || repo_healthy=0
+for sub in architecture bootstrap standards incidents; do
+  [ -d "$PROJECT_ROOT/engineering/$sub" ] || repo_healthy=0
+done
 
-console.log("PipDoctor — engineering status\n");
+echo "Repository:"
+if [ "$repo_healthy" -eq 1 ]; then
+  echo "  Healthy"
+else
+  echo "  Issues detected — run verify-pipdoctor for details"
+fi
+echo
 
-// Node version (informational — docs/11-Installation-Guide.md recommends 18+)
-const nodeMajor = Number(process.versions.node.split(".")[0]);
-if (nodeMajor < 18) {
-  line("!", "Node version", `${process.versions.node} (18+ recommended)`);
-} else {
-  line("✓", "Node version", process.versions.node);
-}
+echo "Branch:"
+echo "  $(pipdoctor_git_branch)"
+echo
 
-// Dependencies
-const depsInstalled = existsSync(path.join(REPO_ROOT, "node_modules"));
-line(
-  depsInstalled ? "✓" : "✗",
-  "Dependencies",
-  depsInstalled ? "node_modules present" : "not installed — run npm install"
-);
+echo "Current Commit:"
+echo "  $(pipdoctor_git_commit_short)"
+echo
 
-// .env — Demo mode works without it, so this is informational, not a failure
-const envExists = existsSync(path.join(REPO_ROOT, ".env"));
-line(
-  envExists ? "✓" : "!",
-  ".env",
-  envExists ? "present" : "missing — Demo mode still works; Live mode needs a Twelve Data key (see .env.example)"
-);
+echo "Working Tree:"
+echo "  $(pipdoctor_git_modified_count) modified"
+echo "  $(pipdoctor_git_untracked_count) untracked"
+echo
 
-// Git state — read-only commands only
-try {
-  const branch = execSync("git branch --show-current", { cwd: REPO_ROOT }).toString().trim();
-  const dirty = execSync("git status --porcelain", { cwd: REPO_ROOT }).toString().trim();
-  line("✓", "Git branch", branch || "(detached HEAD)");
-  line(
-    dirty ? "!" : "✓",
-    "Git working tree",
-    dirty ? `${dirty.split("\n").length} uncommitted change(s)` : "clean"
-  );
-} catch {
-  line("!", "Git", "not a git repository, or git is not installed");
-}
+echo "Latest ADR:"
+echo "  $(pipdoctor_latest_adr)"
+echo
 
-console.log("\nStatus check complete. This command never modifies or starts anything.");
+echo "Latest Engineering Incident:"
+echo "  $(pipdoctor_latest_incident)"
+echo
+
+echo "Latest Checkpoint:"
+echo "  $(pipdoctor_latest_checkpoint)"
+echo
+
+# Deliberately NOT included: an "Outstanding Work" section listing things
+# like "PKG-003 Candlestick Review" or "ADR-009 Pending" by name. Nothing
+# on disk can verify claims like that — they're conversation-level facts,
+# not filesystem facts, and hard-coding or guessing at them is exactly the
+# failure mode EI-001 documents (a document asserting something that
+# stopped being true, never re-checked). What IS verifiable from disk is
+# printed above: real uncommitted file counts, the real latest ADR/EI/
+# checkpoint. If "outstanding work" tracking is wanted, it needs a real
+# source of truth on disk to read from (e.g. a checked-in TODO/backlog
+# file) rather than this script inventing status text.
+
+echo "============================================================"

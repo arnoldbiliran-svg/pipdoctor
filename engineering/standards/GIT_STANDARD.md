@@ -68,22 +68,37 @@ moment it's pushed.
 
 ## PipDoctor Developer Toolkit (PDT)
 
-**Status:** Introduced Engineering Session #15. Classified explicitly as engineering
+**Status:** Introduced Engineering Session #15 (`start-pipdoctor`, `verify-pipdoctor`,
+`status-pipdoctor`). Extended Engineering Session #17 (`checkpoint-pipdoctor`,
+`restore-pipdoctor`, `scripts/lib/common.sh`). Classified explicitly as engineering
 infrastructure, not a product capability — no ADR, no `ROADMAP.md` entry. Documented here
 because its most binding rule is a git-workflow rule (item 2, above).
 
-Three small, dependency-free Node scripts under `scripts/`, each self-contained (no shared
-helper module — see the scripts' own header comments for why: duplication is accepted until
-it's actually demonstrated, not pre-emptively abstracted away):
+Five scripts under `scripts/`, all Bash, all sourcing a shared helper library:
 
 - **`start-pipdoctor`** — the canonical engineering entry point. Checks dependencies and
   `.env`, reports git state, runs a production build, and **refuses to launch the dev server
   if the build fails.** This is a deliberate trade-off (a few seconds of startup cost) in
   favor of catching a broken build immediately rather than partway through a session.
 - **`verify-pipdoctor`** — answers "is this repository healthy?" Same checks as `start`,
-  plus a production build, with a non-zero exit code if anything genuinely fails. This is
-  what rule 2 above refers to.
-- **`status-pipdoctor`** — pure, read-only inspection. Never modifies or starts anything.
+  plus documentation/engineering folder integrity and a production build, with a non-zero
+  exit code if anything genuinely fails. This is what rule 2 above refers to.
+- **`status-pipdoctor`** — pure, read-only inspection. Never modifies, starts, or builds
+  anything. Reports branch, commit, working-tree counts, and the latest ADR / Engineering
+  Incident / checkpoint on disk. This is also what a separately-proposed "engineering-console"
+  tool would have been — folded into `status-pipdoctor` rather than shipped as a second
+  script with the same non-launching, read-only scope, since the two would otherwise have
+  duplicated the same git-state logic. See `SESSION_HISTORY.md` Session #17.
+- **`checkpoint-pipdoctor [name]`** — archives the current project state (a zip including
+  `.git` history but excluding `node_modules`/`dist`, plus `git-history.txt`,
+  `git-status.txt`, and an auto-populated `NOTES.md`) under `../PipDoctor-Checkpoints/`. Never
+  commits, never pushes — archiving only. Automates the manual checkpoint process (zip + a
+  handoff manifest) used repeatedly across earlier engineering sessions in this project.
+- **`restore-pipdoctor`** — restores a checkpoint. Always backs up the current state first
+  (by calling `checkpoint-pipdoctor` on it), then defaults to restoring into a **new sibling
+  directory**, never overwriting the current repository in place without an explicit,
+  typed confirmation of the checkpoint name. Installs dependencies and runs
+  `verify-pipdoctor` against the restored copy before reporting success.
 
 **Going forward, both human and AI collaborators should prefer these over the equivalent raw
 commands** — `start-pipdoctor` instead of `npm run dev`, `verify-pipdoctor` instead of
@@ -91,8 +106,34 @@ commands** — `start-pipdoctor` instead of `npm run dev`, `verify-pipdoctor` in
 workflow rather than everyone (or every session) invoking the underlying tools slightly
 differently.
 
-One-time setup (adding `scripts/` to `PATH`) is documented in `scripts/README.md`, not
-duplicated here.
+### Shared library: `scripts/lib/common.sh`
+
+Session #15 deliberately rejected a shared helper module across the original three scripts —
+*"duplication is accepted until it's actually demonstrated, not pre-emptively abstracted
+away,"* with an explicit instruction to extract one only once real duplication pain showed up.
+
+Session #17 **superseded that decision on purpose, not silently**: with the toolkit growing to
+five scripts — two of them (`checkpoint`, `restore`) needing the same repo-root resolution and
+git-state logic as the original three, *plus* new shared lookups (latest ADR, latest Engineering
+Incident, latest checkpoint) that didn't exist as a concern in Session #15 — the originally-named
+trigger condition ("real duplication pain") was judged to have actually arrived. `scripts/lib/
+common.sh` now provides repo-root resolution, formatted output, environment/dependency checks,
+git-state queries, and ADR/incident/checkpoint lookups, sourced (never executed directly) by all
+five tools. See `SESSION_HISTORY.md` Session #17 for the full reasoning, not just this summary.
+
+### Language: Bash, standardized
+
+`start-pipdoctor` was Bash from Session #15. `verify-pipdoctor` and `status-pipdoctor` were
+originally Node, and were migrated to Bash in Session #17 alongside the two new scripts, so the
+whole toolkit now shares one language and one helper library. No script in this toolkit has ever
+needed more than file-existence checks, `git` invocations, and running `npm` commands — nothing
+here has a genuine technical requirement for Node over Bash, so no exception was carried
+forward. If a future addition to this toolkit has a real reason to prefer Node, that reason
+should be written down explicitly (in `scripts/README.md`) rather than the toolkit silently
+splitting languages again.
+
+One-time setup (adding `scripts/` to `PATH`) and the full per-script reference are documented in
+`scripts/README.md`, not duplicated here.
 
 ## What Cannot Be Honestly Derived (Unresolved)
 

@@ -1,85 +1,121 @@
-#!/usr/bin/env node
-// verify-pipdoctor — answers one question: "is this repository healthy?"
-// Runs the same checks status-pipdoctor does, plus an actual production
-// build, since that's the one thing inspection alone can't confirm.
-// Exits non-zero if anything genuinely fails.
-//
-// Deliberately self-contained rather than sharing a helper module with
-// start-pipdoctor/status-pipdoctor — see this capability's own Phase 2
-// record. If real duplication pain shows up later, that's the trigger
-// to extract a shared lib, not before.
-//
-// Resolves its own repo root from this file's location (not the caller's
-// current directory), so it behaves identically no matter where it's
-// invoked from once it's on PATH.
+#!/usr/bin/env bash
+#
+# verify-pipdoctor — answers one question: "is this repository healthy?"
+#
+# Runs the same checks status-pipdoctor does, plus structural integrity
+# checks and an actual production build, since that's the one thing
+# inspection alone can't confirm. Exits non-zero if anything genuinely
+# fails. Run this before every commit — see GIT_STANDARD.md rule 2.
+#
+# Migrated from Node to Bash in Engineering Session #17 as part of
+# standardizing the toolkit on one language; see
+# engineering/standards/GIT_STANDARD.md for why. Behavior is unchanged
+# from the Node version except for the three new checks explicitly
+# requested that session (documentation folders, engineering folder
+# integrity, latest checkpoint detected).
 
-import { existsSync } from "node:fs";
-import { execSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib/common.sh"
+cd "$PROJECT_ROOT"
 
-const REPO_ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-let failed = false;
+FAILED=0
 
-function line(mark, label, detail) {
-  console.log(`${mark} ${label}${detail ? " — " + detail : ""}`);
-}
+echo "PipDoctor — verify"
+echo
 
-console.log("PipDoctor — verify\n");
+# Node version (warn only)
+node_major="$(pipdoctor_node_major_version)"
+if [ -z "$node_major" ]; then
+  pipdoctor_line "!" "Node version" "node not found on PATH"
+elif [ "$node_major" -lt 18 ]; then
+  pipdoctor_line "!" "Node version" "$(node --version) (18+ recommended)"
+else
+  pipdoctor_line "✓" "Node version" "$(node --version)"
+fi
 
-// Node version (warn only)
-const nodeMajor = Number(process.versions.node.split(".")[0]);
-if (nodeMajor < 18) {
-  line("!", "Node version", `${process.versions.node} (18+ recommended)`);
-} else {
-  line("✓", "Node version", process.versions.node);
-}
+# Dependencies (blocking — nothing else here can run without this)
+if pipdoctor_deps_installed; then
+  pipdoctor_line "✓" "Dependencies" "installed"
+else
+  pipdoctor_line "✗" "Dependencies" "not installed — run npm install"
+  FAILED=1
+fi
 
-// Dependencies (blocking — nothing else here can run without this)
-const depsInstalled = existsSync(path.join(REPO_ROOT, "node_modules"));
-if (!depsInstalled) {
-  line("✗", "Dependencies", "not installed — run npm install");
-  failed = true;
-} else {
-  line("✓", "Dependencies", "installed");
-}
+# .env (warn only — Demo mode works without it)
+if pipdoctor_env_present; then
+  pipdoctor_line "✓" ".env" "present"
+else
+  pipdoctor_line "!" ".env" "missing — Live mode will be unavailable (Demo mode is unaffected)"
+fi
 
-// .env (warn only — Demo mode works without it)
-const envExists = existsSync(path.join(REPO_ROOT, ".env"));
-line(
-  envExists ? "✓" : "!",
-  ".env",
-  envExists ? "present" : "missing — Live mode will be unavailable (Demo mode is unaffected)"
-);
+# Git state (informational only — never blocks verification)
+branch="$(pipdoctor_git_branch)"
+if [ -n "$branch" ]; then
+  pipdoctor_line "✓" "Git branch" "$branch"
+  dirty_summary="$(pipdoctor_git_dirty_summary)"
+  if [ "$dirty_summary" = "clean" ]; then
+    pipdoctor_line "✓" "Git working tree" "clean"
+  else
+    pipdoctor_line "!" "Git working tree" "$dirty_summary"
+  fi
+else
+  pipdoctor_line "!" "Git" "not a git repository, or git is not installed"
+fi
 
-// Git state (informational only — never blocks verification)
-try {
-  const branch = execSync("git branch --show-current", { cwd: REPO_ROOT }).toString().trim();
-  const dirty = execSync("git status --porcelain", { cwd: REPO_ROOT }).toString().trim();
-  line("✓", "Git branch", branch || "(detached HEAD)");
-  line(
-    dirty ? "!" : "✓",
-    "Git working tree",
-    dirty ? `${dirty.split("\n").length} uncommitted change(s)` : "clean"
-  );
-} catch {
-  line("!", "Git", "not a git repository, or git is not installed");
-}
+# Documentation folders present (blocking — structural, same discipline as
+# the dependency check: nothing downstream is trustworthy without this)
+if [ -d "$PROJECT_ROOT/docs" ] && [ -d "$PROJECT_ROOT/engineering" ]; then
+  pipdoctor_line "✓" "Documentation folders" "docs/ and engineering/ present"
+else
+  pipdoctor_line "✗" "Documentation folders" "docs/ or engineering/ missing"
+  FAILED=1
+fi
 
-// Production build (blocking — the authoritative check this command exists for)
-if (depsInstalled) {
-  console.log("\nRunning production build (npm run build)...\n");
-  try {
-    execSync("npm run build", { cwd: REPO_ROOT, stdio: "inherit" });
-    line("✓", "Production build", "succeeded");
-  } catch {
-    line("✗", "Production build", "failed — see output above");
-    failed = true;
-  }
-} else {
-  line("✗", "Production build", "skipped — dependencies not installed");
-  failed = true;
-}
+# Engineering folder integrity (blocking — the four subfolders every
+# session in this project's history has assumed exist)
+missing_subfolders=""
+for sub in architecture bootstrap standards incidents; do
+  [ -d "$PROJECT_ROOT/engineering/$sub" ] || missing_subfolders="$missing_subfolders $sub"
+done
+if [ -z "$missing_subfolders" ]; then
+  pipdoctor_line "✓" "Engineering folder integrity" "architecture/, bootstrap/, standards/, incidents/ all present"
+else
+  pipdoctor_line "✗" "Engineering folder integrity" "missing:$missing_subfolders"
+  FAILED=1
+fi
 
-console.log(failed ? "\nverify-pipdoctor: FAILED\n" : "\nverify-pipdoctor: OK\n");
-process.exit(failed ? 1 : 0);
+# Latest checkpoint detected (informational only — a fresh clone or the
+# very first checkpoint won't have one yet, so this never blocks)
+checkpoint="$(pipdoctor_latest_checkpoint)"
+if [ "$checkpoint" = "none found" ]; then
+  pipdoctor_line "!" "Latest checkpoint" "none found under $(pipdoctor_checkpoints_dir)"
+else
+  pipdoctor_line "✓" "Latest checkpoint" "$checkpoint"
+fi
+
+# Production build (blocking — the authoritative check this command exists for)
+if pipdoctor_deps_installed; then
+  echo
+  echo "Running production build (npm run build)..."
+  echo
+  if pipdoctor_run_build; then
+    pipdoctor_line "✓" "Production build" "succeeded"
+  else
+    pipdoctor_line "✗" "Production build" "failed — see output above"
+    FAILED=1
+  fi
+else
+  pipdoctor_line "✗" "Production build" "skipped — dependencies not installed"
+  FAILED=1
+fi
+
+echo
+if [ "$FAILED" -ne 0 ]; then
+  echo "verify-pipdoctor: FAILED"
+  echo
+  exit 1
+else
+  echo "verify-pipdoctor: OK"
+  echo
+  exit 0
+fi

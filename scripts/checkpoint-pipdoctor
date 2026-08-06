@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+#
+# checkpoint-pipdoctor — archive the current engineering state.
+#
+# Creates PipDoctor-Checkpoints/YYYY-MM-DD_<name>/ (as a SIBLING of the repo,
+# not inside it — a checkpoint of the repo shouldn't live inside the thing
+# it's a checkpoint of) containing:
+#   pipdoctor.zip        — the full project, including .git history, so a
+#                           checkpoint can restore exact commit state, not
+#                           just a working-tree snapshot. node_modules/ and
+#                           dist/ are excluded (regenerable build output).
+#   git-history.txt       — recent commit log
+#   git-status.txt        — working-tree status at checkpoint time
+#   HANDOFF_MANIFEST.md   — copied in if one exists at the repo root;
+#                           reported (not failed) if it doesn't
+#   NOTES.md              — auto-populated with real checkpoint metadata,
+#                           not left blank
+#
+# Never commits. Never pushes. Only archives.
+
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib/common.sh"
+cd "$PROJECT_ROOT"
+
+if ! command -v zip >/dev/null 2>&1; then
+  echo "✗ 'zip' is not available on this system — checkpoint-pipdoctor needs it to archive the project."
+  echo "  Install it (e.g. 'apt install zip' / 'brew install zip') and try again."
+  exit 1
+fi
+
+# --- Checkpoint name -------------------------------------------------
+
+if [ -n "$1" ]; then
+  CHECKPOINT_NAME="$1"
+else
+  read -r -p "Checkpoint name (e.g. ADR008): " CHECKPOINT_NAME
+fi
+
+if [ -z "$CHECKPOINT_NAME" ]; then
+  echo "✗ Checkpoint name cannot be empty."
+  exit 1
+fi
+
+DATE_STAMP="$(pipdoctor_today)"
+CHECKPOINTS_DIR="$(pipdoctor_checkpoints_dir)"
+CHECKPOINT_DIR="$CHECKPOINTS_DIR/${DATE_STAMP}_${CHECKPOINT_NAME}"
+
+if [ -e "$CHECKPOINT_DIR" ]; then
+  echo "✗ $CHECKPOINT_DIR already exists — pick a different name, or delete it first if this is intentional."
+  exit 1
+fi
+
+echo "PipDoctor — checkpoint"
+echo
+echo "Name:      $CHECKPOINT_NAME"
+echo "Target:    $CHECKPOINT_DIR"
+echo
+
+mkdir -p "$CHECKPOINT_DIR"
+
+# --- pipdoctor.zip -----------------------------------------------------
+
+echo "[1/4] Archiving project (pipdoctor.zip)..."
+REPO_PARENT="$(dirname "$PROJECT_ROOT")"
+REPO_NAME="$(basename "$PROJECT_ROOT")"
+(
+  cd "$REPO_PARENT"
+  zip -rq "$CHECKPOINT_DIR/pipdoctor.zip" "$REPO_NAME" \
+    -x "$REPO_NAME/node_modules/*" \
+    -x "$REPO_NAME/dist/*"
+)
+pipdoctor_line "✓" "pipdoctor.zip" "created (node_modules/, dist/ excluded; .git included)"
+
+# --- git-history.txt -----------------------------------------------------
+
+echo "[2/4] Recording git history..."
+git -C "$PROJECT_ROOT" log --oneline -30 > "$CHECKPOINT_DIR/git-history.txt" 2>/dev/null || \
+  echo "(not a git repository, or no commits yet)" > "$CHECKPOINT_DIR/git-history.txt"
+pipdoctor_line "✓" "git-history.txt" "written (last 30 commits)"
+
+# --- git-status.txt -----------------------------------------------------
+
+echo "[3/4] Recording git status..."
+git -C "$PROJECT_ROOT" status > "$CHECKPOINT_DIR/git-status.txt" 2>/dev/null || \
+  echo "(not a git repository)" > "$CHECKPOINT_DIR/git-status.txt"
+pipdoctor_line "✓" "git-status.txt" "written"
+
+# --- HANDOFF_MANIFEST.md (optional) -----------------------------------
+
+if [ -f "$PROJECT_ROOT/HANDOFF_MANIFEST.md" ]; then
+  cp "$PROJECT_ROOT/HANDOFF_MANIFEST.md" "$CHECKPOINT_DIR/HANDOFF_MANIFEST.md"
+  pipdoctor_line "✓" "HANDOFF_MANIFEST.md" "copied from repo root"
+else
+  pipdoctor_line "!" "HANDOFF_MANIFEST.md" "not present at repo root — skipped, not failed"
+fi
+
+# --- NOTES.md ------------------------------------------------------------
+
+echo "[4/4] Writing NOTES.md..."
+cat > "$CHECKPOINT_DIR/NOTES.md" <<EOF
+# Checkpoint: $CHECKPOINT_NAME
+
+Created: $(date)
+
+## State at checkpoint time
+
+- Branch: $(pipdoctor_git_branch)
+- Commit: $(pipdoctor_git_commit_short)
+- Working tree: $(pipdoctor_git_dirty_summary)
+- Latest ADR: $(pipdoctor_latest_adr)
+- Latest Engineering Incident: $(pipdoctor_latest_incident)
+
+## What this checkpoint is for
+
+(fill in — this section is intentionally left for a human to describe
+*why* this checkpoint exists; the facts above are generated automatically,
+the reasoning isn't something this script can know)
+
+## Restore
+
+Use \`restore-pipdoctor\` and select \`${DATE_STAMP}_${CHECKPOINT_NAME}\`.
+EOF
+pipdoctor_line "✓" "NOTES.md" "written with real checkpoint metadata (description left for you to fill in)"
+
+echo
+echo "============================================================"
+echo "Checkpoint created: $CHECKPOINT_DIR"
+echo "Nothing was committed. Nothing was pushed."
+echo "============================================================"

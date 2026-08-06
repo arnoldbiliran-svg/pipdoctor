@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+#
+# restore-pipdoctor — safely restore from a checkpoint.
+#
+# Workflow: list checkpoints -> ask which one -> back up the CURRENT
+# repository first (via checkpoint-pipdoctor itself, so the backup gets the
+# exact same treatment as any other checkpoint) -> ask again, explicitly,
+# before touching anything -> restore into a NEW sibling directory by
+# default, never overwriting the current repo in place unless explicitly
+# confirmed -> verify the restored copy with verify-pipdoctor.
+#
+# Never overwrites anything without confirmation. This is the one script in
+# the toolkit where "ask twice" is the correct default, not excessive
+# caution — restoring the wrong checkpoint, or restoring over uncommitted
+# work, is exactly the kind of mistake this project's own history (the
+# workspace-synchronization review earlier in this project) shows is easy
+# to make silently.
+
+set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib/common.sh"
+cd "$PROJECT_ROOT"
+
+if ! command -v unzip >/dev/null 2>&1; then
+  echo "✗ 'unzip' is not available on this system — restore-pipdoctor needs it."
+  exit 1
+fi
+
+CHECKPOINTS_DIR="$(pipdoctor_checkpoints_dir)"
+
+echo "PipDoctor — restore"
+echo
+
+# --- List available checkpoints ---------------------------------------
+
+if [ ! -d "$CHECKPOINTS_DIR" ] || [ -z "$(ls -A "$CHECKPOINTS_DIR" 2>/dev/null)" ]; then
+  echo "✗ No checkpoints found under $CHECKPOINTS_DIR"
+  echo "  Run checkpoint-pipdoctor first."
+  exit 1
+fi
+
+mapfile -t CHECKPOINTS < <(ls "$CHECKPOINTS_DIR" | sort)
+
+echo "Available checkpoints:"
+i=1
+for cp in "${CHECKPOINTS[@]}"; do
+  echo "  $i) $cp"
+  i=$((i + 1))
+done
+echo
+
+# --- Ask which one -------------------------------------------------------
+
+read -r -p "Restore which checkpoint? (number): " SELECTION
+
+if ! [[ "$SELECTION" =~ ^[0-9]+$ ]] || [ "$SELECTION" -lt 1 ] || [ "$SELECTION" -gt "${#CHECKPOINTS[@]}" ]; then
+  echo "✗ Not a valid selection."
+  exit 1
+fi
+
+CHOSEN="${CHECKPOINTS[$((SELECTION - 1))]}"
+CHOSEN_ZIP="$CHECKPOINTS_DIR/$CHOSEN/pipdoctor.zip"
+
+if [ ! -f "$CHOSEN_ZIP" ]; then
+  echo "✗ $CHOSEN_ZIP not found — this checkpoint folder doesn't contain a pipdoctor.zip."
+  exit 1
+fi
+
+echo
+echo "Selected: $CHOSEN"
+echo
+
+# --- Back up current state first, unconditionally -----------------------
+
+echo "Backing up current repository state before doing anything else..."
+BACKUP_NAME="pre-restore-backup-$(date +%H%M%S)"
+"$SCRIPT_DIR/checkpoint-pipdoctor" "$BACKUP_NAME"
+echo
+
+# --- Confirm the actual restore ------------------------------------------
+
+echo "About to restore checkpoint '$CHOSEN'."
+echo "Your current state was just backed up as checkpoint '$(pipdoctor_today)_${BACKUP_NAME}'."
+echo
+echo "Where should it go?"
+echo "  1) A NEW sibling directory (safe — current repo is left untouched)"
+echo "  2) Overwrite this repository in place (destructive)"
+read -r -p "Choice (1/2): " DESTINATION_CHOICE
+
+if [ "$DESTINATION_CHOICE" = "2" ]; then
+  read -r -p "Type the checkpoint name ('$CHOSEN') to confirm IN-PLACE OVERWRITE: " CONFIRM
+  if [ "$CONFIRM" != "$CHOSEN" ]; then
+    echo "✗ Confirmation did not match. Nothing was restored."
+    exit 1
+  fi
+  RESTORE_TARGET_PARENT="$(dirname "$PROJECT_ROOT")"
+  RESTORE_IN_PLACE=1
+elif [ "$DESTINATION_CHOICE" = "1" ]; then
+  read -r -p "Confirm restoring '$CHOSEN' into a new sibling directory? (yes/no): " CONFIRM
+  if [ "$CONFIRM" != "yes" ]; then
+    echo "Cancelled. Nothing was restored."
+    exit 0
+  fi
+  RESTORE_TARGET_PARENT="$(dirname "$PROJECT_ROOT")/pipdoctor-restored-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$RESTORE_TARGET_PARENT"
+  RESTORE_IN_PLACE=0
+else
+  echo "✗ Not a valid choice. Nothing was restored."
+  exit 1
+fi
+
+# --- Restore ---------------------------------------------------------------
+
+echo
+echo "Restoring..."
+if [ "$RESTORE_IN_PLACE" -eq 1 ]; then
+  REPO_NAME="$(basename "$PROJECT_ROOT")"
+  rm -rf "${PROJECT_ROOT:?}"/*
+  rm -rf "$PROJECT_ROOT"/.[!.]* 2>/dev/null || true
+  unzip -q "$CHOSEN_ZIP" -d "$(dirname "$PROJECT_ROOT")"
+  RESTORED_PATH="$PROJECT_ROOT"
+else
+  unzip -q "$CHOSEN_ZIP" -d "$RESTORE_TARGET_PARENT"
+  REPO_NAME="$(basename "$PROJECT_ROOT")"
+  RESTORED_PATH="$RESTORE_TARGET_PARENT/$REPO_NAME"
+fi
+pipdoctor_line "✓" "Restored" "$RESTORED_PATH"
+
+# --- Install dependencies ---------------------------------------------
+
+# node_modules is deliberately excluded from checkpoint zips (see
+# checkpoint-pipdoctor) — its absence in a fresh restore is expected, not a
+# problem, so install before verifying rather than letting verify-pipdoctor
+# report a false alarm every single time this script is used.
+echo
+echo "Installing dependencies in the restored copy..."
+if (cd "$RESTORED_PATH" && npm install --no-audit --no-fund > /dev/null 2>&1); then
+  pipdoctor_line "✓" "Dependencies" "installed"
+else
+  pipdoctor_line "!" "Dependencies" "npm install failed — verification below will reflect this"
+fi
+
+# --- Verify --------------------------------------------------------------
+
+echo
+echo "Verifying restored copy..."
+if [ -x "$RESTORED_PATH/scripts/verify-pipdoctor" ]; then
+  (cd "$RESTORED_PATH" && ./scripts/verify-pipdoctor) || \
+    echo "! verify-pipdoctor reported problems in the restored copy — review its output above."
+else
+  echo "! scripts/verify-pipdoctor not found or not executable in the restored copy — skipping verification."
+fi
+
+echo
+echo "============================================================"
+echo "Restore complete: $RESTORED_PATH"
+if [ "$RESTORE_IN_PLACE" -eq 0 ]; then
+  echo "Your original repository at $PROJECT_ROOT was NOT modified."
+fi
+echo "A pre-restore backup of your previous state is available at:"
+echo "  $CHECKPOINTS_DIR/$(pipdoctor_today)_${BACKUP_NAME}"
+echo "============================================================"

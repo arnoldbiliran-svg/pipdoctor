@@ -358,6 +358,14 @@ engineering consistency over startup speed while the project is evolving quickly
 assumed: intentionally broke the build and confirmed `start-pipdoctor` exits without ever reaching
 `npm run dev`.
 
+> **Update (Session #17):** the toolkit grew to five scripts (`checkpoint-pipdoctor` and
+> `restore-pipdoctor` added) and the "no shared helper module" decision above was explicitly
+> superseded — not silently reversed — once real duplication across five scripts arrived. All
+> five were also standardized on Bash (two of the three above were originally Node). See
+> `GIT_STANDARD.md`'s PDT section and `SESSION_HISTORY.md` Session #17 for the full account;
+> this Session #15 entry is left as originally written above, since it was accurate for what
+> existed at the time.
+
 Phase 0 review for this capability surfaced a significant, previously undiscovered finding, unrelated to
 the toolkit itself: an entire second documentation set (`docs/00–19` plus a frozen "Engineering Handbook
 v1.0") exists, inconsistent with `engineering/`'s actively-maintained bootstrap/architecture/standards
@@ -673,7 +681,8 @@ Completed:
 Engineering infrastructure (not a product capability — no Roadmap or Domain Model entry, by explicit
 classification):
 
-• PipDoctor Developer Toolkit (PDT) — `start-pipdoctor`, `verify-pipdoctor`, `status-pipdoctor`
+• PipDoctor Developer Toolkit (PDT) — `start-pipdoctor`, `verify-pipdoctor`, `status-pipdoctor`,
+  `checkpoint-pipdoctor`, `restore-pipdoctor` (Session #17 added the latter two — see that session's entry)
   (`scripts/`). Documented in `engineering/standards/GIT_STANDARD.md`, not this Roadmap.
 
 Maintenance (not a capability — no Roadmap or Domain Model entry):

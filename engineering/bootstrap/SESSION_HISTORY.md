@@ -615,6 +615,61 @@ rather than by silently redrawing the diagram.
 
 ---
 
+# Engineering Session #17 — The PipDoctor Developer Toolkit, Extended
+
+Session #17 opened as a request for five new engineering scripts — a start-of-session
+dashboard, a pre-flight checklist, an engineering console, and two entirely new capabilities:
+checkpoint archiving and checkpoint restoration. EOS Phase 0, run the same way as every prior
+capability in this project, found three of the five already existed: Session #15's PDT
+(`start-pipdoctor`, `verify-pipdoctor`, `status-pipdoctor`) covered the requested dashboard,
+pre-flight checklist, and read-only console almost exactly, under different names. The two
+requested as `start-pipdoctor.sh` and `verify-pipdoctor.sh` would have been near-total
+duplicates of the existing (extension-less) tools of the same name; the requested
+`engineering-console.sh` had the identical scope — non-launching, read-only awareness — as the
+existing `status-pipdoctor`.
+
+**Result: no fifth-and-sixth duplicate scripts.** `start-pipdoctor` and `verify-pipdoctor` were
+extended in place with the genuinely new fields/checks requested (latest checkpoint, latest ADR
+on the `start` dashboard; documentation-folder integrity, engineering-folder integrity, and
+latest-checkpoint-detected added to `verify`'s checklist). The requested `engineering-console`
+was folded into `status-pipdoctor` rather than shipped separately, since building it standalone
+would have meant two scripts independently computing the same git branch/commit/working-tree
+state. `checkpoint-pipdoctor` and `restore-pipdoctor` — genuinely new, nothing in the toolkit
+did this before — were built as designed, automating the manual zip-plus-manifest checkpoint
+process this project's own engineering sessions have been doing by hand.
+
+**The Session #15 "no shared helper library yet" decision was revisited and explicitly
+superseded, not silently changed.** That decision was correct for three scripts with modest,
+tolerable duplication. Growing to five scripts — with two new ones needing the same repo-root
+and git-state logic as the original three, plus genuinely new shared lookups (latest ADR,
+latest Engineering Incident, latest checkpoint on disk) that didn't exist as a concern in
+Session #15 — was judged to be the actual arrival of the trigger condition Session #15 itself
+named ("real duplication pain," not a vague future point). `scripts/lib/common.sh` was
+extracted accordingly. This is recorded as a considered reversal of a prior deliberate decision,
+per this project's standing practice of never quietly overwriting a documented choice — the
+same discipline applied to Evidence/Clinical Analytics in Session #16 and to Prescription/Case
+History corrections via `EI-001`.
+
+**The toolkit was also standardized on one language.** `start-pipdoctor` was Bash from Session
+#15; `verify-pipdoctor` and `status-pipdoctor` were Node. Both were migrated to Bash this
+session, so all five scripts and their shared library are one language rather than two — no
+script in this toolkit does anything more complex than file checks, `git` calls, and running
+`npm`, so no genuine technical case for keeping any of them in Node was found.
+
+**`scripts/README.md`, referenced by `GIT_STANDARD.md` since Session #15 but never actually
+created, was written this session** — the same documentation-references-something-missing
+pattern already caught twice in this project (the missing `ADR-007`; `EI-001`), here at the
+scale of a single file rather than a whole architectural record.
+
+Every new and modified script was executed directly, not just read, before being considered
+done — including deliberately breaking the build to confirm `verify-pipdoctor` exits non-zero
+and `start-pipdoctor` still refuses to reach the dev server, and a full
+`checkpoint-pipdoctor` → `restore-pipdoctor` round trip confirmed the restored copy's `src/`
+and git history were byte-identical to the original before `restore-pipdoctor` was considered
+working.
+
+---
+
 # Emerging Engineering Principles
 
 Throughout development, several recurring principles naturally emerged.

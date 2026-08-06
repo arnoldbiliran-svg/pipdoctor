@@ -1,62 +1,65 @@
 #!/usr/bin/env bash
+#
+# start-pipdoctor — the canonical engineering entry point.
+#
+# Shows a short engineering dashboard, validates the project (deps, build),
+# then starts the dev server. Deliberately refuses to launch the dev server
+# if the production build fails — a few seconds of startup cost in exchange
+# for catching a broken build immediately rather than partway through a
+# session. See engineering/standards/GIT_STANDARD.md for the full rationale.
 
 set -e
 
-# ------------------------------------------------------------
-# PipDoctor Engineering Console
-# ------------------------------------------------------------
-
-# Resolve the project root regardless of where this command
-# is executed from.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-
+source "$SCRIPT_DIR/lib/common.sh"
 cd "$PROJECT_ROOT"
 
 clear
-
+pipdoctor_banner "PIPDOCTOR ENGINEERING CONSOLE"
+echo
+echo "Project:"
+echo "  PipDoctor"
+echo
+echo "Branch:"
+echo "  $(pipdoctor_git_branch)"
+echo
+echo "Current Commit:"
+echo "  $(pipdoctor_git_commit_short)"
+echo
+echo "Working Tree:"
+echo "  $(pipdoctor_git_modified_count) modified"
+echo "  $(pipdoctor_git_untracked_count) untracked"
+echo
+echo "Latest Checkpoint:"
+echo "  $(pipdoctor_latest_checkpoint)"
+echo
+echo "Latest ADR:"
+echo "  $(pipdoctor_latest_adr)"
+echo
 echo "============================================================"
-echo "              PipDoctor Engineering Console"
-echo "============================================================"
-echo
-echo "Project : $PROJECT_ROOT"
-echo "Date    : $(date)"
 echo
 
-echo "[1/4] Validating project..."
-
-if [ ! -f package.json ]; then
-    echo "✗ package.json not found."
-    exit 1
-fi
-
-echo "✓ package.json found"
-echo
-
-echo "[2/4] Checking dependencies..."
-
-if [ ! -d node_modules ]; then
-    echo "Installing dependencies..."
-    npm install
+echo "[1/3] Checking dependencies..."
+if pipdoctor_deps_installed; then
+  pipdoctor_line "✓" "Dependencies" "installed"
 else
-    echo "✓ Dependencies installed"
+  echo "Installing dependencies..."
+  npm install
 fi
-
 echo
 
-echo "[3/4] Verifying production build..."
-
-if npm run build >/dev/null; then
-    echo "✓ Production build successful"
+echo "[2/3] Verifying production build..."
+if pipdoctor_run_build >/dev/null; then
+  pipdoctor_line "✓" "Production build" "successful"
 else
-    echo
-    echo "✗ Build failed."
-    echo "Fix the errors before starting the development server."
-    exit 1
+  echo
+  pipdoctor_line "✗" "Production build" "failed"
+  echo "Fix the errors before starting the development server."
+  exit 1
 fi
-
 echo
-echo "[4/4] Starting PipDoctor..."
+
+echo "[3/3] Starting PipDoctor..."
 echo
 echo "Development URL:"
 echo "    http://localhost:5173"

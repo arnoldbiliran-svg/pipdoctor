@@ -113,7 +113,12 @@ export function buildLivePair(id, name, candles) {
     newsRiskNextEvent: newsRisk.nextEvent,
     distanceToKeyLevelPips,
     closes: closes.slice(-30),
-    candles: candles.slice(-150),
+    // Keep everything fetchCandles actually returned (up to 200) rather
+    // than discarding a third of it. This wasn't protecting anything —
+    // candles aren't persisted to the Journal or read anywhere outside
+    // the chart itself — and was part of why the chart's "full history"
+    // was smaller than what was actually available.
+    candles,
     entry,
     stop,
     target,

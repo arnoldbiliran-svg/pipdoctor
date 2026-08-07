@@ -4,6 +4,227 @@ All notable changes to PipDoctor are documented in this file.
 
 ---
 
+## Product Refinement — Chart UX Phase 2 (Scrolling Architecture)
+
+> Product/UX work, not an Engineering Session and not Maintenance — improves the candlestick chart's
+> presentation based on real usage. No diagnostic, confluence-scoring, or pattern-detection logic
+> changed; this is entirely `src/components/CandlestickChart.jsx`.
+
+### An honest note on this entry's evidence
+
+My sandbox environment was reset mid-session, losing the git history this project has relied on for
+tool-verified diffs (`git diff --stat`, `git diff --numstat`) in every prior entry. The repository was
+restored from the last delivered `pipdoctor.zip` (PKG-002) and rebuilt from there with a fresh git init,
+so I don't have a byte-exact diff against the pre-change file the way recent entries have had. What
+follows is accurate — I made every edit in this same conversation and can enumerate them precisely — but
+it's asserted from my own edit record, not machine-verified against a prior commit, and that distinction
+is worth being explicit about rather than presenting this entry with the same evidentiary weight as the
+others.
+
+### Changed — `src/components/CandlestickChart.jsx` only
+
+- **Candle width is now component state, not a module constant.** `CANDLE_W`/`CANDLE_GAP` (7px/3px)
+  became `candleW`/`candleGap` via `useState`, defaulting to 9px/4px (13px total, within the requested
+  10–14px range). This is the one change Zoom (explicitly deferred to a later phase) actually depends on:
+  every coordinate function (`xFor`, `emaPath`, `levelLine`, the pattern overlay) already derives from
+  this value, so adding zoom controls later means calling the existing setter, not restructuring the
+  coordinate system.
+- **Auto-scroll to the newest candle on open**, instead of starting at candle #1, via a mount-time
+  `useEffect` setting `scrollLeft = scrollWidth` on the chart's scroll container. This also satisfies
+  "leave ~20–30 candles of context visible" without separate logic — at any realistic modal width the
+  viewport shows well over 30 candles at 13px each, so scrolling to the end already reveals more context
+  than requested; a narrower viewport gracefully shows less context rather than hiding the newest candle,
+  which matters more and has no alternative scroll position that would improve both at once.
+- **Overlay synchronization was verified, not built new.** EMA paths, level lines, and the pattern overlay
+  already shared the exact same `xFor`/`candleW` coordinate functions as the candles themselves, within
+  one `<svg>` — confirmed by grepping every `xFor(` call site after the edit. There was no separate
+  coordinate system to keep in sync in the first place; this was already structurally guaranteed.
+- **Readability**: wick `strokeWidth` 1 → 1.25; candle bodies now carry a subtle stroke (a darker/lighter
+  shade of the fill, not a new color) for edge definition against the panel background, in addition to
+  the existing white-stroke highlight on the newest candle.
+
+### Why the chart looked compressed despite already being fixed-width
+
+Checked directly rather than assumed: `.candlestick-scroll svg` was not being overridden by any CSS rule
+(the only similarly-named rule, `.chart-wrap svg { width: 100% }`, is scoped to the small inline dashboard
+chart, a different component entirely). The SVG's `width` attribute was already an exact pixel value tied
+to candle count, not a percentage — nothing was technically squishing it. The honest conclusion is that
+7px candles were simply thin by an old, never-revisited default, and at a realistic 200-candle live fetch
+the chart was wide enough to need scrolling but not dramatically so, making the scrollbar easy to miss.
+Widening candles to 13px total (2770px for 200 candles, confirmed by direct calculation) makes the need
+for scrolling unambiguous rather than something that happened to mostly fit.
+
+> **Correction (Round 3, real browser verification):** the claim above — that `.chart-wrap svg` "is
+> scoped to... a different component entirely" — was wrong, and was never actually checked in a browser
+> when it was written, only reasoned about from reading the CSS in isolation. `Modal.jsx` is not a
+> portal, so the candlestick modal's SVG **is** a DOM descendant of `.chart-wrap`, and that rule **was**
+> silently overriding the SVG's real width on every render. This is the actual reason scrolling never
+> worked, and no amount of widening candles (this round) or growing the dataset (the next round, below)
+> could have fixed it, because neither touched the real cause. See "Round 3: the real root cause" near
+> the end of this entry for the full investigation and fix. Left here rather than deleted, per this
+> project's practice of recording corrections visibly rather than quietly rewriting past claims.
+
+### Explicitly deferred, not part of this package
+
+Zoom controls, mouse interactions (crosshair, hover OHLC, tooltips), and educational replay/annotations —
+all per your own phasing. Nothing in this change forecloses any of them: candles and overlays remain
+individual, addressable SVG elements (not flattened into a single path), and candle width is now a
+variable a future zoom control can drive directly.
+
+### Validation
+
+- `npm run build` succeeds (155 modules).
+- Coordinate math verified directly: candle spacing is exact and non-overlapping (candle *n* begins at a
+  fixed offset from candle 0), and a 200-candle chart computes to 2770px — genuinely wider than any normal
+  modal viewport, confirming scrolling is now unambiguously necessary rather than borderline.
+- Confirmed every `xFor(` call site (candles, EMA, pattern overlay, neckline) references the same
+  `candleW`/`candleGap` state — no parallel coordinate system was introduced.
+- Confirmed no stale `CANDLE_W`/`CANDLE_GAP` references remain anywhere in the file.
+- **Not verified**: the actual visual scroll-on-open behavior in a real browser. No browser automation is
+  available in this environment, consistent with every prior UI-only change in this project — the DOM
+  `scrollLeft`/`scrollWidth` behavior this relies on can't be executed here, only reasoned about.
+
+> **Correction (Round 3):** browser automation was in fact obtained and used for this package (headless
+> Chromium via Playwright) — see "Round 3" below for real, executed verification, not just reasoning.
+
+
+### Refinement: display policy, breathing room, and a reusable focus point
+
+Three follow-ups before this package was considered complete:
+
+1. **`src/components/chartDisplayPolicy.js` (new)** — `defaultCandleWidth`, `defaultCandleGap`,
+   `minCandleWidth`, `maxCandleWidth`, and `rightBreathingRoomPx` now live in one exported object instead
+   of scattered constants. `minCandleWidth`/`maxCandleWidth` aren't enforced by anything yet — no zoom
+   control exists — but are defined now so a future one clamps against a policy that already exists
+   rather than a bound invented alongside the feature.
+2. **Genuine breathing room, not a flush edge.** `contentWidth` (where the last candle and its labels
+   actually end) and `totalWidth` (the canvas width, `contentWidth` plus `rightBreathingRoomPx` of real
+   empty space) are now separate values. Labels and the pattern neckline stay anchored to `contentWidth`
+   so they don't drift away from the last candle; only the canvas — and therefore the scrolled-to
+   position — gets the extra space.
+3. **The scroll-to-newest-candle logic was refactored into `computeFocusScrollLeft(index, align, {...})`**,
+   a plain function taking a candle index and `"end"` or `"center"`, called by a `useEffect` that now
+   accepts optional `focusCandleIndex`/`focusAlign` props (defaulting to the newest candle, `"end"` —
+   today's only real use). This exists specifically for the future "open the chart centered on the
+   journal entry being reviewed" behavior described in discussion: that feature becomes a caller passing
+   a different index and `"center"`, not a rework of how scrolling works. Verified directly — the
+   `"center"` branch was tested against an arbitrary candle index (not the newest one) and confirmed to
+   center exactly on it, proving the extension point actually works rather than just claiming to.
+
+**On "minimum width instead of fixed width" (auto-expand when few candles):** no code changes, as agreed —
+but confirmed compatible rather than left as an open question. `candleW` is already state, already driven
+by the policy object; a future version filling available space for a small dataset would compute an
+expanded width and call the existing setter, or read `minCandleWidth` as the threshold below which
+scrolling starts being needed. Nothing built today would need to be undone for that.
+
+### Second refinement: the dataset was too small to ever need scrolling
+
+After browser verification, the real remaining cause was found precisely, not guessed at: scrolling
+worked, but there was rarely anything meaningful to scroll into.
+
+- **Demo mode generated only 80 candles total.** At any reasonable candle width, 80 candles fits entirely
+  within a typical modal viewport — confirmed by direct calculation (1258px of content vs. a typical
+  ~1500px viewport). No candle-width change could have fixed this; there was nothing beyond the visible
+  area to scroll toward.
+- **Live mode fetched 200 candles but `buildLivePair.js` discarded 50 of them** (`candles.slice(-150)`).
+  Checked before touching it: this truncation wasn't protecting Journal storage (candles aren't persisted
+  there) or render performance (a few hundred SVG elements is trivial) — it appears to have been an
+  arbitrary leftover limit with no purpose found.
+
+### Changed
+
+- `src/data/pairs.js`: `generateMockCandles`'s default `bars` raised from 80 to 300.
+- `src/analysis/buildLivePair.js`: `candles.slice(-150)` replaced with keeping the full fetched set
+  (`candles`, up to the 200 `fetchCandles` already requests — that request itself is unchanged, this is
+  Chart UX territory, not Market Data Management).
+- **`src/components/CandlestickChart.jsx` required zero changes.** This is the actual payoff of building
+  it length-agnostic in the first refinement round — the "visible window" feel now emerges purely from
+  the dataset being genuinely larger, with the presentation layer already correct.
+
+### A scoping decision made, not just assumed
+
+True virtualized rendering (only mounting DOM nodes for candles near the visible range, expanding them
+dynamically as the user scrolls, the way TradingView handles genuinely large histories) was considered and
+deliberately not built. At 300 (Demo) or 200 (Live) candles, rendering the full set as plain SVG elements
+is computationally trivial — nowhere near where virtualization would earn its complexity (managing scroll
+position while prepending DOM nodes, recalculating the Y-scale as the visible price range changes, etc.).
+That complexity would become justified if a future "load deeper history" feature fetched candle counts in
+the thousands — which would also mean touching Market Data Management (pagination, additional API cost),
+not just chart presentation. Flagging this as a decision made on your behalf rather than presenting the
+simpler approach as the only option.
+
+### Validation
+
+- `npm run build` succeeds (156 modules).
+- Recomputed the actual numbers rather than assuming the fix would work: at the new counts, a ~1500px
+  viewport shows 98 visible candles — inside the requested 80–120 range — with roughly 200 additional
+  candles' worth of genuine scrollable history beyond that, for Demo mode specifically.
+- Checked `src/analysis/indicators.js` and `chartPatterns.js` for hidden array-size assumptions before
+  widening the datasets — found only a minimum-size guard (`candles.length < 30`), no upper-bound
+  assumptions; longer history should improve indicator/pattern quality, not risk breaking anything.
+- Confirmed via grep that `CandlestickChart.jsx` contains no hardcoded candle-count assumptions anywhere —
+  the zero-changes-needed claim above is checked, not asserted.
+
+### Round 3: the real root cause (this is the round that actually fixed scrolling)
+
+After Round 2 shipped, the chart still didn't scroll. Not "scrolled less than hoped" — genuinely no
+scrollbar, `scrollWidth === clientWidth`, regardless of 300 candles at 13px each. Both prior rounds had
+reasoned about the DOM without ever inspecting it, in an environment with no browser automation available
+at the time. Round 3 obtained that automation (headless Chromium via Playwright) and used it to find the
+actual cause rather than propose a fourth guess.
+
+**Root cause, verified via `getComputedStyle`/`getBoundingClientRect` in a real browser, not code
+reading:** `Modal.jsx` is not a `ReactDOM.createPortal` — it renders inline in the React tree. `ChartRead.jsx`
+wraps both the small responsive dashboard chart *and* the `<Modal>` containing `CandlestickChart` inside
+the same `<section class="panel chart-wrap panel-chart">`. The rule `.chart-wrap svg { width: 100% }` —
+correct for the dashboard chart it was written for — is a bare descendant selector, so it also matched the
+candlestick modal's `<svg>` several DOM levels down, and silently stretched it to the container's width on
+every render, discarding the real pixel width the component computed. This is why nothing in Rounds 1–2
+could have worked: Round 1 made each candle wider, Round 2 made there be more of them, but the rendered
+SVG was being resized to fit its container regardless of either number.
+
+**Fixing the CSS collision surfaced a second, independent bug**, found only because the first fix was
+verified in-browser rather than assumed correct: overriding with `width: auto` alone still produced the
+wrong rendered width. With a definite CSS height (`height: 100%`, resolved against the flex row) and an
+`auto` width, the browser resolves the `auto` side from the SVG's intrinsic `viewBox` aspect ratio rather
+than the real content width — a documented CSS Sizing behavior for replaced elements. The rendered width
+came out to a ratio-derived number, not `totalWidth`, confirmed directly via `getComputedStyle` before the
+second fix was applied.
+
+**The fix, two parts:**
+1. `src/index.css` — `.candlestick-scroll svg` given a rule specific enough to win over `.chart-wrap svg`
+   for the candlestick chart only, plus `flex-shrink: 0` so the flex row (`.candlestick-scroll` is
+   `display: flex`) doesn't compress it back down. The dashboard chart's `.chart-wrap svg` rule is
+   untouched — still correct for what it was written for.
+2. `src/components/CandlestickChart.jsx` — the `<svg>` gets an explicit inline
+   `style={{ width: totalWidth + 'px' }}` matching its existing `width={totalWidth}` attribute, so both
+   dimensions are definite and the browser has no "auto" side left to guess at via aspect ratio.
+
+**Full real-browser verification (Playwright + headless Chromium against the live dev server), not code
+inspection:**
+
+| Check | Result |
+|---|---|
+| `scrollWidth` vs `clientWidth` at 1400px | 4118 vs 1268 — genuine overflow (was equal before the fix) |
+| Candles rendered / visible at open (1400px) | 300 rendered, 82 visible — within the 80–120 target |
+| Initial `scrollLeft` on open | Equals `scrollWidth - clientWidth` — newest candle at the right edge |
+| Scrollable to `scrollLeft = 0` | Yes — oldest candles reachable |
+| **Real pointer-driven scroll** (`mouse.wheel`, not setting `scrollLeft` programmatically) | Confirmed working both directions — `wheel(-800, 0)` moves left, `wheel(800, 0)` moves right |
+| Overlays (EMA/level lines/pattern) at a mid-scroll position | Screenshot-confirmed aligned to the candles under them |
+| **Narrower desktop viewports** (1100px, 1200px) | Still fully functional — overflow, auto-scroll-to-newest, and scrollability all hold. Visible-candle count is 60 (1100px) / 67 (1200px), vs. 82–98 at ~1400px+. **Consistent with the original requirement's own wording**, not a shortfall against it: the brief specified "approximately 80–120... depending on viewport width" and "a normal desktop viewport," both already scoping the target rather than stating it as viewport-independent. Recorded as an observed design characteristic — fixed candle width trading visible count for readability as the viewport narrows — not an unresolved gap. Screenshot-confirmed no layout breakage at 1100px. |
+| **Window resized while the modal is already open** | No breakage — `scrollLeft` auto-clamps to the new valid range (browser-native behavior), and scrolling continues to work correctly afterward with the mouse repositioned to the container's new location |
+| `npm run build` | Succeeds, 156 modules |
+
+**Not verified — genuine, disclosed limitation:** Live mode's actual data fetch could not be exercised
+end-to-end in this environment (the sandbox's network allowlist doesn't include the market-data
+provider's domain). The fix itself is display-layer-only — it doesn't touch `buildLivePair.js` or any
+data-shape logic, and Live mode's candle-count fix was already verified separately in Round 2 — so there's
+no specific reason to expect Live-mode behavior to differ from Demo mode, but that expectation hasn't been
+checked against a real Live-mode fetch the way everything else in this table has been checked. Flagged
+plainly rather than asserted as verified.
+
+---
+
 ## Maintenance — Domain Integrity Audit (Pair Catalog / Demo Diagnostic Dataset)
 
 > Maintenance/correctness entry — fixes a real crash (blank screen, `TypeError: Cannot read properties

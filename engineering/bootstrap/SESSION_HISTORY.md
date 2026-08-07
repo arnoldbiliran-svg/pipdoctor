@@ -670,6 +670,58 @@ working.
 
 ---
 
+# Engineering Session #18 — Candlestick Chart Scrolling, Closed Out
+
+Session #18 resumed PKG-003 (Chart UX Phase 2) deliberately, as its own isolated unit of work,
+after Session #17's toolkit extension was fully committed — per explicit instruction to finish
+one engineering package before opening the next, rather than let PKG-003 sit open indefinitely
+while newer work (Evidence/Clinical Analytics, the toolkit) kept getting layered on top.
+
+The working tree already carried two prior rounds of PKG-003 work as uncommitted changes: fixed
+candle width as component state (Round 1) and a corrected, larger candle dataset (Round 2). Both
+were real, verified fixes to real problems — but the chart still didn't scroll after either one,
+because Round 1's own record disclosed that no browser automation had been available at the time
+to check the actual DOM behavior it was reasoning about.
+
+This session obtained that automation (headless Chromium via Playwright) and used it first,
+before writing anything: confirmed `scrollWidth === clientWidth` — genuinely no overflow — then
+traced it to a real cause neither prior round had found. `Modal.jsx` is not a portal, so the
+candlestick chart's `<svg>` is a DOM descendant of `.chart-wrap`, a section it shares with an
+unrelated dashboard chart; `.chart-wrap svg { width: 100% }`, correct for that dashboard chart,
+was silently overriding the candlestick chart's real width on every render. Fixing that exposed
+a second, independent issue — `width: auto` plus a definite CSS height resolves via the SVG's
+intrinsic aspect ratio rather than its real content width — caught only because the first fix
+was verified in-browser rather than assumed sufficient once it looked plausible.
+
+Verification went further than the original scrolling bug: real pointer-driven scroll (mouse
+wheel, not just programmatic `scrollLeft`), narrower desktop viewports (1100–1200px, where
+visible-candle count is 60–67 rather than the 82–98 seen at ~1400px+ — confirmed consistent with
+the original requirement's own wording, which scoped the 80–120 target to "a normal desktop
+viewport... depending on viewport width" rather than stating it as universal, so this is recorded
+as an observed design characteristic rather than an unresolved gap), and a window resize while
+the modal was already open (no breakage; `scrollLeft` clamps natively). Left genuinely
+unverified and disclosed as such: Live mode's actual data fetch, which this sandbox's network
+restrictions block end-to-end.
+
+Two claims in `CHANGELOG.md`'s existing Round 1 entry were found to be wrong once actually
+checked against a browser — that `.chart-wrap svg` was scoped elsewhere, and that no browser
+automation was available. Both were corrected with visible notes rather than silently rewritten,
+the same practice already established for `ROADMAP.md`'s Session #10/#12/#13 corrections and
+`ADR-006`'s pointer to `EI-001`.
+
+**Result:** `ADR-009 (Candlestick Chart Scrolling Architecture)` records the architecture PKG-003
+actually arrived at — real DOM overflow rather than a scaled-to-fit SVG, component-owned CSS
+sizing rather than trusting an ancestor's stylesheet to leave a component alone, and a reusable
+focus-scroll extension point — plus the general lesson: a broad ancestor-plus-bare-tag CSS
+selector creates a hidden dependency on every current *and future* descendant, including ones
+added later through a non-portal modal that shares a DOM ancestor without anyone intending it to.
+
+PKG-003 is closed as its own isolated checkpoint before any further work on Evidence/Clinical
+Analytics implementation or the explainability work discussed in earlier sessions — per this
+session's explicit instruction to finish one package before starting the next.
+
+---
+
 # Emerging Engineering Principles
 
 Throughout development, several recurring principles naturally emerged.

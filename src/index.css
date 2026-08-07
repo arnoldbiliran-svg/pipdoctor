@@ -851,6 +851,26 @@ input:focus-visible {
 .candlestick-scroll svg {
   display: block;
   height: 100%;
+  /* Overrides the ".chart-wrap svg { width: 100% }" rule above.
+     That rule is meant for the small responsive "Chart read" line
+     chart, but because the candlestick Modal renders inline inside
+     the same .chart-wrap section (Modal is not a portal), the
+     descendant selector also matched this SVG and stretched it to
+     the container's width — silently discarding the real pixel
+     width set via the width={totalWidth} attribute and making
+     scrollWidth === clientWidth (no overflow, no scrollbar).
+     width: auto alone isn't enough on its own: with a definite CSS
+     height (the 100% below, resolved against this flex row's
+     height) and an auto width, the browser falls back to the SVG's
+     intrinsic viewBox aspect ratio to resolve the "auto" side
+     instead of the real content width — so it still shrank, just
+     to a different wrong number. CandlestickChart.jsx also sets an
+     explicit inline pixel width (matching the width attribute) so
+     both dimensions are definite and no ratio-driven guessing
+     happens; this rule's job is just to not let ".chart-wrap svg"
+     win and to stop flexbox shrinking it back down. */
+  width: auto;
+  flex-shrink: 0;
 }
 
 .scroll-hint {

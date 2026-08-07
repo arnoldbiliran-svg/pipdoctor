@@ -667,7 +667,7 @@ Completed:
 
 ✓ Engineering bootstrap documentation
 
-✓ Architecture Decision Records (`ADR-001`–`ADR-008`, `engineering/architecture/`)
+✓ Architecture Decision Records (`ADR-001`–`ADR-009`, `engineering/architecture/`)
 
 ✓ Engineering Standards (`CODING_STANDARD.md`, `DOCUMENTATION_STANDARD.md`, `GIT_STANDARD.md`,
   `UI_GUIDELINES.md`, `engineering/standards/`)
@@ -677,6 +677,11 @@ Completed:
 ✓ FX Instrument Expansion (Live mode: 16 pairs; Demo mode: unchanged at 4, by deliberate scope decision)
 
 ✓ Live/Demo Pipeline Separation (Live mode no longer depends on Demo fixtures at all)
+
+✓ Candlestick Chart Scrolling Architecture (`ADR-009`) — fixed-width candles, genuine DOM overflow
+  scrolling, root-caused a CSS descendant-selector collision that two earlier rounds of work couldn't
+  have fixed because neither touched the actual cause. Live mode's end-to-end data fetch not verified in
+  this environment (network-restricted sandbox) — see `ADR-009` Consequences.
 
 Engineering infrastructure (not a product capability — no Roadmap or Domain Model entry, by explicit
 classification):

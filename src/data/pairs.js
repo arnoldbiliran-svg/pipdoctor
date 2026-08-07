@@ -33,7 +33,15 @@ function hashString(str) {
 // purely for visualizing the demo candlestick chart — not used for any
 // confluence calculation in demo mode (those stay hand-set in each pair
 // object below).
-function generateMockCandles(id, endPrice, bars = 80) {
+//
+// bars defaults to 300, not a small "just enough to look like a chart"
+// number: at 300 candles, the fixed-width chart (see CandlestickChart.jsx
+// / chartDisplayPolicy.js) genuinely exceeds any normal viewport width,
+// so scrolling reveals real additional history rather than the entire
+// dataset already being visible at once. 80 was the original value and
+// is exactly why "scroll to see the full history" wasn't actually true —
+// the full history already fit on screen.
+function generateMockCandles(id, endPrice, bars = 300) {
   const pip = id.includes("JPY") ? 0.01 : 0.0001;
   const rand = seededRandom(hashString(id));
   const candles = [];

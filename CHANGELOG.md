@@ -223,6 +223,19 @@ no specific reason to expect Live-mode behavior to differ from Demo mode, but th
 checked against a real Live-mode fetch the way everything else in this table has been checked. Flagged
 plainly rather than asserted as verified.
 
+> **Addendum — independent manual verification (Project Owner, post-Session #18): PASS.** Performed
+> directly against the installed `c578145` checkpoint, in an actual browser, separately from the
+> Playwright-driven verification above. Confirmed: chart opens with many candles visible; horizontal
+> mouse scroll/drag navigates the candle history in both directions; the newest candle remains
+> accessible; behavior holds after resizing to a narrower viewport; behavior is correct after closing
+> and reopening the candlestick view; no visible clipping, overlay, or modal-layout problems throughout.
+> A screenshot from the resized-viewport check was reported as supporting evidence; it was not
+> separately reviewed in this session, so it's recorded as reported rather than independently confirmed
+> by this document's author. This is real mouse-driven drag/scroll interaction, which the automated pass
+> above tested via synthetic wheel events, not a literal drag gesture — see `ADR-009`'s Open Questions
+> for how this narrows (without fully closing) that item. No implementation changes were made as a
+> result of this verification; none were needed.
+
 ---
 
 ## Maintenance — Domain Integrity Audit (Pair Catalog / Demo Diagnostic Dataset)

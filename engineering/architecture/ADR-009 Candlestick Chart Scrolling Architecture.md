@@ -6,6 +6,12 @@ the real root cause of why scrolling never actually worked despite both (Round 3
 `CHANGELOG.md`'s "Product Refinement — Chart UX Phase 2" entry for the full round-by-round
 account, including two corrections left visible rather than silently rewritten.
 
+**Verification status:** both performed, independently. (1) Automated browser verification,
+Session #18 — headless Chromium via Playwright, against the running dev server. (2) Manual
+browser verification, performed directly by the Project Owner against the installed `c578145`
+checkpoint, after Session #18 — result: PASS, no remaining behavioral issues identified. See
+`CHANGELOG.md`'s Round 3 addendum for the manual verification's full checklist.
+
 ## Context
 
 The candlestick modal was meant to behave like TradingView: a fixed number of candles visible
@@ -172,11 +178,13 @@ correctly for its actual intended consumer.
 
 ## Open Questions / Future Considerations
 
-1. Real touch-drag (mobile/tablet) and trackpad two-finger horizontal scroll were not
-   specifically tested — only synthetic wheel events and programmatic `scrollLeft` assignment.
-   Both typically route through the same browser-native overflow-scroll mechanics already
-   confirmed here, but that's an inference, not a direct observation, and is listed as such
-   rather than folded into the verified table in `CHANGELOG.md`.
+1. **Narrowed, not closed, by the post-Session #18 manual verification:** the automated pass used
+   only synthetic wheel events and programmatic `scrollLeft` assignment; the manual verification
+   added real, human-driven mouse scroll/drag, confirmed working in both directions. Genuine
+   touch-drag (mobile/tablet) and trackpad two-finger horizontal scroll specifically remain
+   untested by either pass. Both likely route through the same browser-native overflow-scroll
+   mechanics already confirmed by mouse and wheel input, but that's still an inference for those
+   two input methods specifically, not a direct observation.
 2. Should the focus-scroll `useEffect` re-run on window resize (currently mount-only), or is
    leaving the user's scroll position alone during a resize actually the more correct behavior
    (not yanking their place if they've already scrolled left to review history)? No breakage

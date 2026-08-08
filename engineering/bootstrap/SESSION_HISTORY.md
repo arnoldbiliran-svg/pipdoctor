@@ -720,6 +720,19 @@ PKG-003 is closed as its own isolated checkpoint before any further work on Evid
 Analytics implementation or the explainability work discussed in earlier sessions — per this
 session's explicit instruction to finish one package before starting the next.
 
+**Addendum — independent manual verification (post-Session #18): PASS.** After the `c578145`
+checkpoint was committed, the Project Owner independently verified the candlestick chart's
+behavior by hand, directly in a browser, against the installed checkpoint — separately from this
+session's own Playwright-driven pass. All nine checks in the Project Owner's own verification
+list passed: chart open, many candles visible, bidirectional mouse scroll/drag, newest-candle
+accessibility, correct behavior at a narrower viewport, correct behavior across a close/reopen
+cycle, and no clipping/overlay/layout problems. Recorded here as an addendum to this session's
+entry, not a new session, since it's a confirming follow-up on already-completed work rather
+than new engineering activity — consistent with how corrections and follow-ups are recorded
+elsewhere in this document (e.g. the Session #13 addendum on Journal Entry). No implementation
+changes resulted; none were needed. Full detail in `CHANGELOG.md`'s Round 3 addendum and
+`ADR-009`'s updated verification status.
+
 ---
 
 # Emerging Engineering Principles

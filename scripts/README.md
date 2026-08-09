@@ -18,7 +18,7 @@ documentation-references-something-missing pattern this project has caught twice
 | `start-pipdoctor` | Starts the dev server (after checks pass) | The canonical engineering entry point — use instead of `npm run dev` |
 | `verify-pipdoctor` | No — read-only, but runs a real build | "Is this repository healthy?" Run before every commit (`GIT_STANDARD.md` rule 2). Non-zero exit on genuine failure. |
 | `status-pipdoctor` | No — read-only, never builds | Quick engineering dashboard: branch, commit, working tree, latest ADR/incident/checkpoint. Faster than `verify-pipdoctor` because it skips the build. |
-| `checkpoint-pipdoctor [name]` | Creates files under `../PipDoctor-Checkpoints/`, nothing inside the repo | Archives the current project state (zip + git history + git status + notes). Never commits, never pushes. |
+| `checkpoint-pipdoctor [name]` | Creates files under `../PipDoctor-Checkpoints/`, nothing inside the repo | Archives the current project state (zip + git history + git status + notes). Verifies the archive's own integrity (no delivery manifest, no `node_modules`/`dist`, inside `pipdoctor.zip`) before reporting success, and removes an incomplete checkpoint if that check ever fails. Never commits, never pushes. |
 | `restore-pipdoctor` | Yes — see below | Restores a previous checkpoint. Always backs up current state first; asks explicit confirmation before any in-place overwrite. |
 
 All five resolve their own location and never depend on your current working directory — run

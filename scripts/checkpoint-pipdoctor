@@ -5,16 +5,38 @@
 # Creates PipDoctor-Checkpoints/YYYY-MM-DD_<name>/ (as a SIBLING of the repo,
 # not inside it — a checkpoint of the repo shouldn't live inside the thing
 # it's a checkpoint of) containing:
-#   pipdoctor.zip        — the full project, including .git history, so a
-#                           checkpoint can restore exact commit state, not
-#                           just a working-tree snapshot. node_modules/ and
-#                           dist/ are excluded (regenerable build output).
+#   pipdoctor.zip        — the repo's current working tree (tracked files,
+#                           plus any legitimate uncommitted/untracked work
+#                           in progress — that's a deliberate feature, not
+#                           a bug, demonstrated repeatedly across this
+#                           project's engineering history) plus full .git
+#                           history. node_modules/ and dist/ are excluded
+#                           (regenerable build output). HANDOFF_MANIFEST.md
+#                           is ALSO explicitly excluded — see "Manifest
+#                           handling" below.
 #   git-history.txt       — recent commit log
 #   git-status.txt        — working-tree status at checkpoint time
-#   HANDOFF_MANIFEST.md   — copied in if one exists at the repo root;
-#                           reported (not failed) if it doesn't
+#   HANDOFF_MANIFEST.md   — copied in (to the checkpoint folder, NOT into
+#                           the zip) if one exists at the repo root at
+#                           checkpoint time; reported, not failed, if it
+#                           doesn't
 #   NOTES.md              — auto-populated with real checkpoint metadata,
 #                           not left blank
+#
+# Manifest handling (fixed Engineering Session #20, after two real
+# incidents): earlier versions relied on internal step ordering — copy the
+# manifest into the checkpoint folder AFTER the zip step — to keep it out
+# of the archive. That ordering was already correct and never the bug: the
+# actual bug was that the zip step itself archived whatever was sitting at
+# the repo root, with no exclusion for HANDOFF_MANIFEST.md specifically. If
+# a manifest existed there BEFORE this script ran (the normal workflow —
+# write a delivery manifest, then checkpoint), it was swept into
+# pipdoctor.zip regardless of what happened afterward. Fixed by excluding
+# it explicitly from the zip command itself — structurally guaranteed, not
+# dependent on step order or operator discipline — plus an automated
+# post-build check (below) that verifies the archive before this script
+# ever reports success, rather than requiring a separate manual
+# extract-and-check pass every time.
 #
 # Never commits. Never pushes. Only archives.
 
@@ -62,43 +84,75 @@ mkdir -p "$CHECKPOINT_DIR"
 
 # --- pipdoctor.zip -----------------------------------------------------
 
-echo "[1/4] Archiving project (pipdoctor.zip)..."
+echo "[1/6] Archiving project (pipdoctor.zip)..."
 REPO_PARENT="$(dirname "$PROJECT_ROOT")"
 REPO_NAME="$(basename "$PROJECT_ROOT")"
 (
   cd "$REPO_PARENT"
   zip -rq "$CHECKPOINT_DIR/pipdoctor.zip" "$REPO_NAME" \
     -x "$REPO_NAME/node_modules/*" \
-    -x "$REPO_NAME/dist/*"
+    -x "$REPO_NAME/dist/*" \
+    -x "$REPO_NAME/HANDOFF_MANIFEST.md"
 )
-pipdoctor_line "✓" "pipdoctor.zip" "created (node_modules/, dist/ excluded; .git included)"
+pipdoctor_line "✓" "pipdoctor.zip" "created (node_modules/, dist/, HANDOFF_MANIFEST.md excluded; .git included)"
+
+# --- Archive integrity check ---------------------------------------------
+
+# Enforces the invariant directly, in the tool, rather than relying on a
+# separate manual extraction check every time. Cheap: `unzip -l` only lists
+# the archive's contents, it doesn't extract anything.
+echo "[2/6] Verifying archive integrity..."
+ZIP_LISTING="$(unzip -l "$CHECKPOINT_DIR/pipdoctor.zip")"
+INTEGRITY_FAILED=0
+
+if echo "$ZIP_LISTING" | grep -q "HANDOFF_MANIFEST.md"; then
+  echo "✗ pipdoctor.zip contains HANDOFF_MANIFEST.md — the exclusion above should have prevented this."
+  INTEGRITY_FAILED=1
+fi
+if echo "$ZIP_LISTING" | grep -q "/node_modules/"; then
+  echo "✗ pipdoctor.zip contains node_modules/ — exclusion failed."
+  INTEGRITY_FAILED=1
+fi
+if echo "$ZIP_LISTING" | grep -q "/dist/"; then
+  echo "✗ pipdoctor.zip contains dist/ — exclusion failed."
+  INTEGRITY_FAILED=1
+fi
+
+if [ "$INTEGRITY_FAILED" -ne 0 ]; then
+  echo
+  echo "Archive failed integrity verification. Removing incomplete checkpoint: $CHECKPOINT_DIR"
+  rm -rf "$CHECKPOINT_DIR"
+  exit 1
+fi
+pipdoctor_line "✓" "Archive integrity" "verified — no HANDOFF_MANIFEST.md, node_modules/, or dist/ inside pipdoctor.zip"
 
 # --- git-history.txt -----------------------------------------------------
 
-echo "[2/4] Recording git history..."
+echo "[3/6] Recording git history..."
 git -C "$PROJECT_ROOT" log --oneline -30 > "$CHECKPOINT_DIR/git-history.txt" 2>/dev/null || \
   echo "(not a git repository, or no commits yet)" > "$CHECKPOINT_DIR/git-history.txt"
 pipdoctor_line "✓" "git-history.txt" "written (last 30 commits)"
 
 # --- git-status.txt -----------------------------------------------------
 
-echo "[3/4] Recording git status..."
+echo "[4/6] Recording git status..."
 git -C "$PROJECT_ROOT" status > "$CHECKPOINT_DIR/git-status.txt" 2>/dev/null || \
   echo "(not a git repository)" > "$CHECKPOINT_DIR/git-status.txt"
 pipdoctor_line "✓" "git-status.txt" "written"
 
-# --- HANDOFF_MANIFEST.md (optional) -----------------------------------
+# --- HANDOFF_MANIFEST.md (optional; copied to the checkpoint folder, ----
+# --- never into the zip — see the exclusion + integrity check above) ----
 
 if [ -f "$PROJECT_ROOT/HANDOFF_MANIFEST.md" ]; then
   cp "$PROJECT_ROOT/HANDOFF_MANIFEST.md" "$CHECKPOINT_DIR/HANDOFF_MANIFEST.md"
-  pipdoctor_line "✓" "HANDOFF_MANIFEST.md" "copied from repo root"
+  pipdoctor_line "✓" "HANDOFF_MANIFEST.md" "copied from repo root to the checkpoint folder (not the zip)"
 else
   pipdoctor_line "!" "HANDOFF_MANIFEST.md" "not present at repo root — skipped, not failed"
 fi
 
 # --- NOTES.md ------------------------------------------------------------
 
-echo "[4/4] Writing NOTES.md..."
+echo "[6/6] Writing NOTES.md..."
 cat > "$CHECKPOINT_DIR/NOTES.md" <<EOF
 # Checkpoint: $CHECKPOINT_NAME
 
@@ -127,5 +181,6 @@ pipdoctor_line "✓" "NOTES.md" "written with real checkpoint metadata (descript
 echo
 echo "============================================================"
 echo "Checkpoint created: $CHECKPOINT_DIR"
+echo "Archive integrity verified — pipdoctor.zip contains no delivery artifacts."
 echo "Nothing was committed. Nothing was pushed."
 echo "============================================================"

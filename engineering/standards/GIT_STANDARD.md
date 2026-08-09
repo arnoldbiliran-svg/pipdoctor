@@ -90,10 +90,15 @@ Five scripts under `scripts/`, all Bash, all sourcing a shared helper library:
   script with the same non-launching, read-only scope, since the two would otherwise have
   duplicated the same git-state logic. See `SESSION_HISTORY.md` Session #17.
 - **`checkpoint-pipdoctor [name]`** — archives the current project state (a zip including
-  `.git` history but excluding `node_modules`/`dist`, plus `git-history.txt`,
-  `git-status.txt`, and an auto-populated `NOTES.md`) under `../PipDoctor-Checkpoints/`. Never
-  commits, never pushes — archiving only. Automates the manual checkpoint process (zip + a
-  handoff manifest) used repeatedly across earlier engineering sessions in this project.
+  `.git` history but excluding `node_modules`/`dist`/`HANDOFF_MANIFEST.md`, plus
+  `git-history.txt`, `git-status.txt`, and an auto-populated `NOTES.md`) under
+  `../PipDoctor-Checkpoints/`. Verifies the archive's own contents before reporting success —
+  removes an incomplete checkpoint automatically if `HANDOFF_MANIFEST.md`, `node_modules/`, or
+  `dist/` are ever found inside `pipdoctor.zip` (Session #20, after two real incidents where a
+  delivery manifest written to the repo root before checkpointing was archived along with it —
+  see that session's entry). Never commits, never pushes — archiving only. Automates the manual
+  checkpoint process (zip + a handoff manifest) used repeatedly across earlier engineering
+  sessions in this project.
 - **`restore-pipdoctor`** — restores a checkpoint. Always backs up the current state first
   (by calling `checkpoint-pipdoctor` on it), then defaults to restoring into a **new sibling
   directory**, never overwriting the current repository in place without an explicit,

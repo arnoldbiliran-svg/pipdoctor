@@ -693,7 +693,8 @@ Engineering infrastructure (not a product capability — no Roadmap or Domain Mo
 classification):
 
 • PipDoctor Developer Toolkit (PDT) — `start-pipdoctor`, `verify-pipdoctor`, `status-pipdoctor`,
-  `checkpoint-pipdoctor`, `restore-pipdoctor` (Session #17 added the latter two — see that session's entry)
+  `checkpoint-pipdoctor`, `restore-pipdoctor` (Session #17 added the latter two — see that session's entry;
+  Session #20 fixed a real archive-contamination bug in `checkpoint-pipdoctor` — see that session's entry)
   (`scripts/`). Documented in `engineering/standards/GIT_STANDARD.md`, not this Roadmap.
 
 Maintenance (not a capability — no Roadmap or Domain Model entry):

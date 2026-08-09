@@ -786,6 +786,52 @@ until `ADR-010` was reviewed and closed.
 
 ---
 
+# Engineering Session #20 — Checkpoint Archive Integrity, Enforced By the Tool Itself
+
+Session #20 fixed a real, twice-hit bug in `checkpoint-pipdoctor` rather than continuing to work
+around it by hand. Two prior sessions each independently hit the same failure: a
+`HANDOFF_MANIFEST.md` written to the repo root before running `checkpoint-pipdoctor` got
+archived into `pipdoctor.zip` along with everything else, caught only by manually extracting the
+built zip and running `git status` inside it — a real, repeatable verification step, but one
+that depended on remembering to do it by hand every time.
+
+Phase 0 against the script's actual implementation found the root cause precisely: the zip step
+archived whatever was currently sitting at the repo root, excluding only `node_modules/` and
+`dist/` — no exclusion existed for `HANDOFF_MANIFEST.md` specifically. The manifest-copy-into-
+checkpoint-folder step already ran *after* the zip step in the script's own order; reordering
+internal steps would not have fixed anything, since the bug was never about step sequence within
+the script — it was about what the zip step itself was willing to include.
+
+Fixed two ways, deliberately redundant: (1) `HANDOFF_MANIFEST.md` is now explicitly excluded from
+the `zip` command itself, the same way `node_modules`/`dist` already were — structurally
+guaranteed regardless of when the manifest was created relative to running the script; (2) a new
+automated integrity check runs immediately after the archive is built, inspecting
+`pipdoctor.zip`'s own contents (via `unzip -l`, no extraction needed) for `HANDOFF_MANIFEST.md`,
+`node_modules/`, or `dist/` — if any are found, the script fails loudly, deletes the incomplete
+checkpoint, and exits non-zero, rather than reporting success on a contaminated archive. This
+directly answers the instruction to have "the tool itself enforce the invariant rather than
+relying on a later manual extraction check."
+
+Explicitly preserved, not accidentally broken by the fix: legitimate uncommitted work-in-progress
+still gets captured in every checkpoint — the fix targets one specific, named delivery artifact,
+not untracked files in general, since checkpointing real in-progress work (demonstrated
+repeatedly across this project's own history, including this very session's own uncommitted
+script edit) is the tool's actual purpose, not a bug to guard against.
+
+Verified by real execution, not just written: reproduced the exact original failure (manifest
+present at repo root, then run the script) and confirmed the fixed version excludes it from the
+zip while still copying it into the checkpoint folder; deliberately re-broke the exclusion
+temporarily to confirm the new integrity check actually fires, reports clearly, and cleans up the
+bad checkpoint directory rather than being a no-op; confirmed the normal no-manifest case still
+works; independently confirmed via `unzip -l` (not the script's own success message) that
+`node_modules/`, `dist/`, and the manifest are absent while `.git` (388 objects) and a real
+uncommitted file are both still present in the resulting archive.
+
+Scoped deliberately narrow, per instruction: `checkpoint-pipdoctor` only. No product code,
+`ADR-010`, or the current baseline (`0d42d1f` on `a96a8a0`) touched or amended.
+
+---
+
 # Emerging Engineering Principles
 
 Throughout development, several recurring principles naturally emerged.

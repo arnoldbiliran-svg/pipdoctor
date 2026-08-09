@@ -358,6 +358,33 @@ accurately; it was Prescription v1 that needed its own, separate ADR (`ADR-007`)
 
 ---
 
+## Diagnosis Explainability v1 — Implemented (Session #19)
+
+Purpose:
+
+Let a trader see *why* a Diagnosis reached its confidence score — which confluences
+contributed and which were evaluated but didn't — instead of only a prose summary sentence.
+
+Question answered:
+
+> **"Which signals actually went into this number?"**
+
+Closes `ADR-003`'s own Open Question #2, open since that ADR was written: *"Should the UI
+expose the existing per-confluence point breakdown... rather than only a summarized
+sentence?"*
+
+Depends upon: nothing new. `diagnose(pair)` already computed and returned everything this
+capability needed (`active`, and `pair.confluences` for the inactive set) — this capability's
+entire scope was a rendering change to the already-existing `ConfluencePanel.jsx`, not new
+domain modeling. See `ADR-010 (Diagnosis Explainability Surface)` for the full record,
+including the Phase 0 finding that the panel already existed and only needed restructuring
+into two labeled groups rather than being built from scratch.
+
+No changes to `diagnosticEngine.js`, scoring, weights, or confidence calculation — this
+capability is presentation-only by design, per explicit constraint.
+
+---
+
 ## Evidence — Planned
 
 > **Naming note (Session #16):** this entry, and the "Clinical Analytics" entry below it, were the

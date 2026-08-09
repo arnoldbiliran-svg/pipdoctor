@@ -221,12 +221,19 @@ ema
 rsi
 macd
 volume
+pattern
 ```
 
 > **Note (validated Engineering Session #09):** earlier revisions of this document listed illustrative
 > examples (`support`, `resistance`) that did not match the keys actually in use. `sr` (support/resistance)
 > and `sd` (supply/demand) are the canonical keys; `support` and `resistance` are not independently used.
 > This list is now the authoritative set and should be kept in sync with `src/data/pairs.js` going forward.
+
+> **Correction (Engineering Session #19) — separate from, not part of, `ADR-010`'s decision:** `pattern`
+> (the candlestick pattern-detection confluence, added by `ADR-009`'s chart work) was confirmed live in
+> `src/data/pairs.js` but missing from the list above — the "should be kept in sync" instruction from the
+> Session #09 note wasn't followed when `pattern` was added. Corrected here as its own documentation fix,
+> found during `ADR-010`'s Phase 0 review but not a consequence of that ADR's actual decision.
 
 ### Characteristics
 

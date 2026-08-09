@@ -735,6 +735,57 @@ changes resulted; none were needed. Full detail in `CHANGELOG.md`'s Round 3 adde
 
 ---
 
+# Engineering Session #19 — Diagnosis Explainability, First of Three Sequenced Packages
+
+Session #19 opened with an EOS-style architecture review, deliberately before any code: two
+candidate next packages — Evidence/Clinical Analytics implementation and Diagnosis
+Explainability — reviewed against the actual repository at `a96a8a0`, not from memory of the
+earlier design discussion that produced `ADR-008`.
+
+The review found Explainability required no new domain modeling at all: `diagnose(pair)` already
+returns `active` (every contributing confluence with `key`/`label`/`points`), and
+`pair.confluences` already carries the inactive set — both already computed, neither currently
+surfaced beyond a prose summary sentence. This closed `ADR-003`'s own Open Question #2, open
+since that ADR was written. The review recommended Explainability precede Evidence capture: no
+dependency on `EI-001` (which still blocks Prescription's fields specifically), classified by
+this project's own Session #12 review as lighter "UX / Supporting Infrastructure" rather than
+Core Domain work, and practically useful as a way to validate what shape a Contributing/Not-
+Present grouping should take before that shape gets frozen into a future immutable Evidence
+record.
+
+**A second, narrower Phase 0 pass — done specifically while drafting `ADR-010` — found something
+the first review missed:** `ConfluencePanel.jsx` already existed, was already imported and
+rendered in `App.jsx`, and already iterated every confluence, active and inactive, with a ✓/–
+flag distinguishing them. The actual gap was smaller than originally scoped — not "build a
+panel," but "split an existing, already-shipped panel into two clearly labeled groups instead of
+one flag-differentiated list," and stop showing a point value next to confluences that
+contributed nothing (`+{c.points}` was rendering unconditionally, including for inactive
+confluences, which risked being read as a partial contribution). `ADR-010` was written around
+this corrected, smaller scope rather than the originally-assumed one — caught before any code
+was touched, not after.
+
+`ConfluencePanel.jsx` was restructured into "Contributing Signals" and "Signals Evaluated but Not
+Present," reading the same `pair.confluences` prop it already received — no new prop, no new data
+source, no change to `diagnosticEngine.js`. Verified in a real browser across four cases, not
+three: the two named representative cases beyond the obvious (EUR/USD, 6/8 active, 90%
+confidence, Bullish; GBP/USD, 5/8 active, 65% confidence, Bearish) plus USD/JPY (2/8 active,
+Neutral) for the low-signal case — and, since none of the four real Demo pairs naturally produces
+a literal zero-active state, a temporary, never-committed edit forcing USD/JPY's confluences all
+inactive to directly exercise the empty-state branch ("No signals are currently contributing."),
+confirmed rendering correctly, then reverted and diffed clean before commit.
+
+**A separate, explicitly-labeled documentation correction, not part of `ADR-010`'s decision, per
+explicit instruction:** `DOMAIN_MODEL.md`'s canonical Confluence key list (validated Session #09)
+was found missing `pattern` — live in `src/data/pairs.js` since `ADR-009`'s chart work, never
+synced back despite the Session #09 note's own instruction to keep it in sync. Corrected in the
+same session, recorded as its own finding.
+
+`ADR-011` (Evidence Capture) and `ADR-012` (Clinical Analytics) remain named, scoped, and
+deliberately not started — this session's own review explicitly recommended not beginning either
+until `ADR-010` was reviewed and closed.
+
+---
+
 # Emerging Engineering Principles
 
 Throughout development, several recurring principles naturally emerged.

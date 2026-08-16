@@ -112,6 +112,16 @@ export function buildLivePair(id, name, candles) {
     newsRiskLabel: newsRisk.label,
     newsRiskNextEvent: newsRisk.nextEvent,
     distanceToKeyLevelPips,
+    // ADR-011: already computed above for confluence active/inactive checks,
+    // now also exposed on the returned pair so buildEvidenceSnapshot(pair)
+    // (src/lib/evidenceSnapshot.js) has something to read via its allow-list.
+    // No new calculation — these are the same values used just above,
+    // simply promoted from local variables to return-object fields.
+    ema20: lastEma20,
+    ema50: lastEma50,
+    macdCross,
+    rsiDivergence: divergence,
+    engulfDirection: engulf,
     closes: closes.slice(-30),
     // Keep everything fetchCandles actually returned (up to 200) rather
     // than discarding a third of it. This wasn't protecting anything —

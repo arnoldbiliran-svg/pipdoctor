@@ -8,6 +8,7 @@ import { resolveOutcome } from "./analysis/checkOutcome.js";
 import { createOpportunityId } from "./lib/opportunityIdentity.js";
 import { findOpportunityMatches } from "./lib/opportunityLookup.js";
 import { getTrustedHistory } from "./analysis/journalTrust.js";
+import { buildEvidenceSnapshot } from "./lib/evidenceSnapshot.js";
 
 import Header from "./components/Header.jsx";
 import NavTabs from "./components/NavTabs.jsx";
@@ -66,6 +67,10 @@ export default function App() {
   );
 
   const handleLog = () => {
+    // ADR-011: computed independently from diagnose(pair), from the same
+    // pair — a parallel product of the same input state, not derived from
+    // `diagnosis`. diagnosticEngine.js is not touched by this call.
+    const evidenceSnapshot = buildEvidenceSnapshot(pair);
     journal.addEntry({
       opportunityId,
       loggedAt: new Date().toISOString(),
@@ -77,6 +82,7 @@ export default function App() {
       action: diagnosis.action,
       riskLevel: diagnosis.riskLevel,
       activeConfluenceLabels: diagnosis.active.map((c) => c.label),
+      evidenceSnapshot,
       entry: pair.entry,
       stop: pair.stop,
       target: pair.target,
@@ -135,7 +141,7 @@ export default function App() {
           const result = resolveOutcome(entry, candles);
 
           if (result) {
-            journal.updateEntry(entry.id, result);
+            journal.recordOutcome(entry.id, result);
             resolvedCount++;
 
             if (result.outcome === "win") wins++;
@@ -226,7 +232,7 @@ export default function App() {
         <JournalPanel
           entries={journal.entries}
           stats={journal.stats}
-          onUpdate={journal.updateEntry}
+          onRecordOutcome={journal.recordOutcome}
           onDelete={journal.deleteEntry}
           onCheckPending={handleCheckPending}
           checking={checking}

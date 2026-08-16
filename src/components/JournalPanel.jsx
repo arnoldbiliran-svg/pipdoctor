@@ -1,6 +1,6 @@
 const OUTCOMES = ["pending", "win", "loss", "breakeven"];
 
-function OutcomeButtons({ entry, onUpdate }) {
+function OutcomeButtons({ entry, onRecordOutcome }) {
   return (
     <div className="outcome-buttons">
       {OUTCOMES.map((o) => (
@@ -8,7 +8,7 @@ function OutcomeButtons({ entry, onUpdate }) {
           key={o}
           type="button"
           className={`outcome-btn outcome-${o} ${entry.outcome === o ? "is-active" : ""}`}
-          onClick={() => onUpdate(entry.id, { outcome: o, closedAt: o === "pending" ? null : new Date().toISOString() })}
+          onClick={() => onRecordOutcome(entry.id, { outcome: o, closedAt: o === "pending" ? null : new Date().toISOString() })}
         >
           {o}
         </button>
@@ -17,7 +17,7 @@ function OutcomeButtons({ entry, onUpdate }) {
   );
 }
 
-export default function JournalPanel({ entries, stats, onUpdate, onDelete, onCheckPending, checking, checkMessage, checkProgress }) {
+export default function JournalPanel({ entries, stats, onRecordOutcome, onDelete, onCheckPending, checking, checkMessage, checkProgress }) {
   const pendingCount = entries.filter((e) => e.outcome === "pending").length;
 
   return (
@@ -128,7 +128,7 @@ export default function JournalPanel({ entries, stats, onUpdate, onDelete, onChe
                 Signals: {e.activeConfluenceLabels.join(", ") || "none"}
               </div>
 
-              <OutcomeButtons entry={e} onUpdate={onUpdate} />
+              <OutcomeButtons entry={e} onRecordOutcome={onRecordOutcome} />
             </div>
           ))}
         </div>

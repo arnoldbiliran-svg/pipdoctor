@@ -88,6 +88,13 @@ depends on **Evidence** (itself dependent on Prescription v1, Confluence basis, 
 see the Evidence entry below), not on Prescription Lifecycle. The two Planned capabilities sit
 on separate branches from Prescription v1, not one beneath the other.
 
+**Further correction (Session #21):** the Session #16 correction above itself said Evidence
+depends on "Prescription v1, Confluence basis, and Outcome." Once Evidence Snapshot was actually
+implemented (`ADR-011`), it turned out not to depend on Prescription at all — it reads only from
+`pair` and Diagnosis's own inputs. Evidence Snapshot is implemented and shipped; the Prescription
+dependency was never real, just assumed. Recorded here rather than silently corrected in place,
+per this document's own established practice.
+
 **Correction (Engineering Session #12):** the Roadmap previously depicted Case Engine as depending on
 Opportunity Identity, Opportunity Signature, and Opportunity Similarity before any implementation could
 begin. EOS Phase 1 Validation tested that assumption directly, the same way Session #10 tested Lookup's
@@ -385,38 +392,44 @@ capability is presentation-only by design, per explicit constraint.
 
 ---
 
-## Evidence — Planned
+## Evidence Snapshot v1 — Implemented (Session #21)
 
-> **Naming note (Session #16):** this entry, and the "Clinical Analytics" entry below it, were the
-> subject of a naming decision deferred since Session #13 — see `ADR-008 (Evidence and Clinical
-> Analytics)`. They are not two names for one capability; they are two layers, resolved together rather
-> than one being renamed into the other.
+> **Naming/scope note (Sessions #16, #21):** originally recorded here as bare "Evidence" —
+> resolved against "Clinical Analytics" as two layers, not competing names, in Session #16 (see
+> `ADR-008`). Session #21's architecture review then refined "Evidence" itself to be narrower
+> than `ADR-008`'s original description: Evidence Snapshot covers only what the diagnostic
+> process observed/computed, not Diagnosis's conclusions, Prescription, Trader Decision, or
+> Outcome — see `ADR-011` for the full rationale and `DOMAIN_MODEL.md`'s Evidence Snapshot entry.
 
 Purpose:
 
-Provide a single, immutable record of one historical case: what was diagnosed, what was
-prescribed, the Confluence basis behind that Prescription, and — once resolved — the Outcome.
-This is the sixth and final stage of PipDoctor's clinical pipeline named in Session #13
-(Symptoms → Diagnosis → Prescription → Trader Decision → Outcome → Evidence), built only from
-already-immutable historical records rather than as part of the real-time diagnostic pipeline.
+Preserve, per historical case, everything PipDoctor's diagnostic process actually observed and
+computed at the moment a Diagnosis was produced — the full confluence list (active and
+inactive), their basis, risk-input basis, and a fired pattern's descriptor — independently of
+which producer requested the Diagnosis.
 
 Question answered:
 
-> **"What actually happened, and why did PipDoctor recommend it at the time?"**
+> **"What exactly did PipDoctor see when it made this diagnosis?"**
 
-Depends upon:
+Explicitly does NOT depend on `EI-001` — unlike the original "Evidence" entry this replaces,
+which depended on Prescription (blocked by `EI-001`). Evidence Snapshot only reads from `pair`
+and Diagnosis's inputs, neither of which route through Prescription.
 
-- Prescription v1 (implemented; integration currently broken, see `EI-001` — Evidence cannot
-  be built on top of a Prescription that isn't reachable from the running application)
-- Confluence basis / readings — not yet implemented. `src/analysis/buildLivePair.js` already
-  computes the raw values (EMA levels, Fibonacci level, price, etc.) behind every confluence's
-  `active` boolean; they are calculated and then discarded rather than attached to the
-  confluence object. Preserving them is the actual remaining gap, not new calculation.
-- Outcome — already implemented (`src/analysis/checkOutcome.js`, `src/analysis/backtest.js`),
-  but not currently persisted alongside the Diagnosis/Prescription/basis that produced it.
+Implementation: `buildEvidenceSnapshot(pair)` (`src/lib/evidenceSnapshot.js`), a pure,
+allow-listed builder mirroring `opportunitySignature.js`. Journal Entry is its first consumer,
+embedding one snapshot per entry at logging time. Producer-independence (the same builder usable
+by the Backtester later, unmodified) verified before this was considered implemented — see
+`SESSION_HISTORY.md` Session #21. **Refined Session #22:** `basis.indicatorsComputed` added to
+disambiguate `macdCross`/`rsiDivergence`/`engulfDirection`'s `null` — a single, shared
+producer-level fact (all three fields are set together or not at all, never independently), not
+three separate evaluation states. See `ADR-011`'s Schema Evolution section.
 
-No candidate implementation should be pre-declared beyond what's already validated above — per
-this Roadmap's standing discipline, applied the same way to every other Planned capability here.
+Deliberately not built as part of this increment: Prescription/Trader Decision/Lessons fields
+(out of scope, not blocked — see above), raw pattern swing-point geometry, multiple simultaneous
+pattern detection, any candlestick pattern beyond the six already implemented, Backtester
+persistence wiring, and — most importantly — any probability, calibration, or Clinical Analytics
+computation. See `ADR-011`'s "What This ADR Does NOT Implement."
 
 ---
 

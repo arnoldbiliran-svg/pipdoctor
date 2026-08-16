@@ -667,7 +667,7 @@ Completed:
 
 ✓ Engineering bootstrap documentation
 
-✓ Architecture Decision Records (`ADR-001`–`ADR-010`, `engineering/architecture/`)
+✓ Architecture Decision Records (`ADR-001`–`ADR-011`, `engineering/architecture/`)
 
 ✓ Engineering Standards (`CODING_STANDARD.md`, `DOCUMENTATION_STANDARD.md`, `GIT_STANDARD.md`,
   `UI_GUIDELINES.md`, `engineering/standards/`)
@@ -688,6 +688,15 @@ Completed:
   panel already existed and was already wired in; this was a refinement, not a new component. No changes
   to `diagnosticEngine.js`, scoring, or weights — presentation-only, verified across four real-browser
   cases (high-confidence, mixed, Neutral/near-zero, and a synthetic zero-active empty-state check).
+
+✓ Evidence Snapshot v1 (`ADR-011`) — `buildEvidenceSnapshot(pair)` (`src/lib/evidenceSnapshot.js`), a
+  pure, allow-listed, producer-independent builder mirroring `opportunitySignature.js`; Journal Entry's
+  first consumer. Deep-frozen at creation; `updateEntry()` replaced with narrow `recordOutcome()`.
+  `basis.indicatorsComputed` (Session #22) disambiguates `macdCross`/`rsiDivergence`/`engulfDirection`'s
+  `null` — a single producer-level fact, not three independent evaluation states. No changes to
+  `diagnosticEngine.js`, `chartPatterns.js`, `patterns.js`, `backtest.js`, scoring, weights, or confidence
+  semantics. Does not depend on `EI-001`. Backtester producer-independence verified without wiring
+  persistence — see Sessions #21–#22.
 
 Engineering infrastructure (not a product capability — no Roadmap or Domain Model entry, by explicit
 classification):

@@ -36,9 +36,20 @@ export function useJournal() {
     });
   }, []);
 
-  const updateEntry = useCallback((id, patch) => {
+  // ADR-011: replaces the previous generic updateEntry(id, patch). The two
+  // real call sites (App.jsx's handleCheckPending, JournalPanel.jsx's
+  // outcome buttons) only ever passed {outcome, closePrice, closedAt} — this
+  // signature makes that the only thing callable, rather than relying on
+  // every future caller remembering not to touch anything else. Diagnosis-
+  // time fields and evidenceSnapshot are not reachable through this
+  // function; there is no other mutation path for an entry after creation.
+  const recordOutcome = useCallback((id, { outcome, closePrice, closedAt }) => {
     setEntries((prev) => {
-      const next = prev.map((e) => (e.id === id ? { ...e, ...patch } : e));
+      const next = prev.map((e) =>
+        e.id === id
+          ? { ...e, outcome, closedAt, closePrice: closePrice ?? e.closePrice }
+          : e
+      );
       save(next);
       return next;
     });
@@ -57,7 +68,7 @@ export function useJournal() {
   return {
     entries,
     addEntry,
-    updateEntry,
+    recordOutcome,
     deleteEntry,
     stats: { total: entries.length, closed: decisive.length, wins, losses, winRate },
   };

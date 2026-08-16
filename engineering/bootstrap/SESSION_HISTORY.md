@@ -832,6 +832,75 @@ Scoped deliberately narrow, per instruction: `checkpoint-pipdoctor` only. No pro
 
 ---
 
+# Engineering Session #21 — Evidence Snapshot (ADR-011)
+
+Session #21 followed the full sequence requested: Phase 0 investigation, architecture discussion
+(the `evidenceSnapshot` proposal was deliberately stress-tested rather than accepted as first
+drafted — see the discussion transcript preceding `ADR-011`'s approval), `ADR-011` written and
+approved, implementation plan reviewed, then implementation.
+
+**Architecture review corrected the original proposal on two points before anything was built.**
+Evidence Snapshot's *definition* was decoupled from where it's *stored* — a pure builder
+(`buildEvidenceSnapshot(pair)`, `src/lib/evidenceSnapshot.js`, mirroring `opportunitySignature.js`)
+that Journal Entry merely consumes, rather than a field defined as part of Journal Entry's own
+schema — specifically so a future Backtester producer could call the identical function
+unmodified. And the working definition itself was refined to explicitly include inactive
+confluences ("what did and did not contribute"), correcting a version that would have silently
+dropped exactly the data `ADR-010` had just finished surfacing in the UI two sessions earlier.
+
+**A real discrepancy was found during implementation, not assumed away.** `ADR-011`'s own draft
+stated Demo-mode pairs never compute pattern detection, alongside EMA/MACD/RSI-divergence/
+engulfing. Real browser verification (Scenario 2, logging a Demo-mode GBP/USD setup) showed
+`patternDetected` populated in a Demo entry's snapshot. Checked against `pairs.js` directly:
+Demo mode runs the same `detectPattern()` function against its own generated candle history that
+Live mode uses — the code's own comment says so explicitly ("so demo mode isn't faking this
+either"). `ADR-011`, `DOMAIN_MODEL.md`, and the builder module's own docstring were all corrected
+to reflect this — the null-vs-populated boundary runs per-field, not per-producer, and only
+EMA/MACD/RSI-divergence/engulfing are genuinely Demo-null.
+
+**A second, smaller issue was caught before it shipped, not after.** The first draft of
+`recordOutcome` always set `closePrice` from its destructured parameter, even when a caller
+(the Journal's quick outcome buttons) never passed one — silently overwriting any existing
+`closePrice` with `undefined`, a real regression against the old `updateEntry`'s partial-patch
+semantics. Fixed to preserve the existing value when not supplied, before any browser testing.
+
+**Verification, real not assumed:**
+- Backtester producer-independence: a standalone script called `buildEvidenceSnapshot` unmodified
+  across 16 simulated backtest bars built via the exact `buildLivePair` call pattern `backtest.js`
+  itself uses — all 16 succeeded, and the deep-freeze mutation check correctly threw.
+- Six browser scenarios, headless Chromium via Playwright: Live-mode logging could not be verified
+  end-to-end in this sandbox (the same standing network restriction already recorded against
+  `ADR-009` — `"Live data error: Network request to Twelve Data failed"`, confirmed and recorded,
+  not silently skipped); Demo-mode logging confirmed a fully-populated, correctly-shaped snapshot;
+  inactive confluences confirmed present and matching `ConfluencePanel`'s own rendering; in-memory
+  deep-freeze confirmed via the Node-side compatibility script; the persistence invariant
+  (resolving an outcome must not alter the serialized `evidenceSnapshot`) confirmed byte-identical
+  before and after; and a genuinely pre-`ADR-011`-shaped entry (no `evidenceSnapshot` key at all)
+  loaded and displayed with zero page errors.
+
+`diagnosticEngine.js`, `chartPatterns.js`, `patterns.js`, and `backtest.js` — untouched, confirmed
+by diff review before commit. The Backtester was not wired into persistence, per scope.
+
+**Refinement (Session #22, before any commit):** final architecture review before staging found
+one real gap in the not-yet-committed `ADR-011`: `basis.macdCross`/`rsiDivergence`/
+`engulfDirection` each return `null` for two genuinely different reasons — insufficient data to
+evaluate, or a real evaluation with no qualifying signal — collapsed into the same value. Traced
+directly rather than assumed: confirmed this is a single, producer-level fact (all three fields
+set together, unconditionally, in `buildLivePair.js`'s one return statement, or never set at all
+in `pairs.js` — never a mixed state), and confirmed via `backtest.js`'s own `MIN_LOOKBACK = 60`
+comment that the "insufficient data" branch isn't practically reachable by either current
+producer. Fixed with one new field, `basis.indicatorsComputed`, computed via an explicit
+group-presence check (`hasOwnProperty`, not inferred from `ema20` as a proxy) — not three
+independent `{value, evaluated}` pairs, since the underlying fact is shared, not per-field.
+Verified via both the real Backtest-shaped producer path (Cases 1 and 2 — positive and
+evaluated-negative, both observed with real data) and real Demo-mode browser logging (Case 3 —
+`indicatorsComputed: false`, confirmed for two different Demo pairs). Persistence invariant and
+deep-freeze coverage re-confirmed with the new field included. Since `ADR-011` was still
+uncommitted at this point, this is recorded as a refinement made before freezing the decision
+into history, not a correction of an already-committed record.
+
+---
+
 # Emerging Engineering Principles
 
 Throughout development, several recurring principles naturally emerged.

@@ -351,6 +351,7 @@ Answer:
   action: "Look for buying opportunities on pullbacks.",
   riskLevel: "Medium",
   activeConfluenceLabels: ["Trend", "RSI"],
+  evidenceSnapshot: { /* see ADR-011 / Evidence Snapshot, below */ },
   entry: 1.0850,
   stop: 1.0820,
   target: 1.0910,
@@ -363,14 +364,27 @@ Answer:
 ### Characteristics
 
 - Carries an Opportunity Identity (`opportunityId`), linking it back to the Opportunity it was logged
-  against — but a Journal Entry is not itself canonical or immutable the way Identity or Signature are.
-  `outcome` and `closedAt` evolve after creation.
+  against.
+- **Immutable after creation, except for outcome fields (`ADR-011`, Session #21).** Prior to `ADR-011`,
+  this document stated a Journal Entry "is not itself canonical or immutable the way Identity or
+  Signature are" — that was accurate for what existed at the time, and is corrected here rather than
+  silently rewritten. As of `ADR-011`, only `outcome`, `closePrice`, and `closedAt` may change after
+  creation, and only through the narrow `recordOutcome(id, { outcome, closePrice, closedAt })` API —
+  the previous generic `updateEntry(id, patch)` no longer exists. `evidenceSnapshot` specifically is
+  deep-frozen at creation (`src/lib/evidenceSnapshot.js`), a genuine language-level guarantee, not just
+  a documented convention.
 - Persisted (`localStorage` today). Storage mechanism is not part of the responsibility, following the
   same distinction established for Opportunity Lookup.
 - Not required to represent only real trading activity. `dataMode` records whether an entry came from
   Demo or Live market data, and both are legitimate, intentional uses of the Journal — see the Product
   Vision's "one data shape, many sources" principle. A Journal Entry is not disqualified from existing by
-  being a Demo entry.
+  being a Demo entry. **Note (`ADR-011`):** Demo-mode entries' `evidenceSnapshot.basis` fields
+  (`ema20`/`ema50`/`macdCross`/`rsiDivergence`/`engulfDirection`) are always `null` — Demo pairs
+  (`src/data/pairs.js`) never compute these — meaning `null` here means "not provided by this
+  producer," never "evaluated and absent." `patternDetected` is a real exception: Demo mode runs
+  genuine pattern detection against its own generated candle history, so `patternDetected` is
+  populated for Demo entries too, confirmed by real browser verification. See `ADR-011`'s Schema
+  Evolution section.
 
 ### Derived Rules
 
@@ -461,18 +475,43 @@ Will translate Diagnosis into structured trading guidance.
 
 ---
 
-## Evidence
+## Evidence Snapshot
 
-Planned.
+**Implemented** (`ADR-011`, Session #21; refined Session #22 — see `indicatorsComputed` below).
+Still listed in this Domain Boundaries section rather than physically relocated to Core Domain
+Concepts, above — a structural reorganization of this document is a separate, smaller
+housekeeping task, not bundled into `ADR-011`'s scope.
 
-Will preserve, per historical case, the Diagnosis and Prescription that were produced, the
-Confluence basis behind them, and the eventual Outcome — one immutable record per case. The
-sixth and final stage of the clinical pipeline named in Session #13 (Symptoms → Diagnosis →
-Prescription → Trader Decision → Outcome → Evidence).
+The immutable record of everything PipDoctor's diagnostic process actually observed and computed
+at the moment a specific Diagnosis was produced — including what did and did not contribute to
+that Diagnosis's confidence — captured independently of which producer requested the Diagnosis.
 
-> **Naming note (Session #16):** previously an unresolved ambiguity against "Clinical Analytics"
-> below — resolved as two layers, not competing names. See `ADR-008 (Evidence and Clinical
-> Analytics)`.
+Built by a pure, allow-listed function, `buildEvidenceSnapshot(pair)` (`src/lib/
+evidenceSnapshot.js`), with no knowledge of React, Journal, `localStorage`, UI, Case History, or
+Backtester persistence — mirroring `opportunitySignature.js`. Deep-frozen at creation.
+
+> **Refinement (`ADR-011`, Session #21) — narrower than `ADR-008`'s original description:**
+> `ADR-008` described "Evidence" as one record spanning Diagnosis, Prescription, Confluence basis,
+> and Outcome together. `ADR-011`'s architecture review split this: Evidence Snapshot covers only
+> what was *observed and computed* — the full confluence list (active and inactive) and their
+> basis, plus risk-input basis and a fired pattern's descriptor. Diagnosis's conclusions
+> (`bias`/`confidence`/`stars`/`action`/`riskLevel`), Prescription, Trader Decision, and Outcome
+> are explicitly **not** part of Evidence Snapshot — they remain separate, already-existing
+> Journal Entry fields, per the five-stage boundary: Evidence → Diagnosis → Prescription → Trader
+> Decision → Outcome. See `ADR-011` for the full rationale.
+
+Journal Entry is Evidence Snapshot's first consumer (`ADR-011`), embedding one snapshot per entry
+at logging time — not its definition. The Backtester is not wired in yet, but
+`buildEvidenceSnapshot`'s producer-independence was verified before this was considered
+implemented — see `SESSION_HISTORY.md` Session #21 for the check performed.
+
+**`null` semantics:** a `null` value in a Demo-mode entry's `basis`/`patternDetected` fields means
+Demo mode never computed that value — not that the condition was evaluated and found absent.
+**`basis.indicatorsComputed`** (Session #22) disambiguates this further for `macdCross`/
+`rsiDivergence`/`engulfDirection` specifically: these can be `null` either because they were
+genuinely evaluated with no qualifying signal (Live/Backtest) or because that producer never
+evaluates them at all (Demo) — `indicatorsComputed` (`true`/`false`) tells you which. See
+`ADR-011`'s Schema Evolution section for the full rationale.
 
 ---
 

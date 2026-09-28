@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { computeOutcomeRecord } from "../analysis/outcomeRecord.js";
 import { getTrustedHistory } from "../analysis/journalTrust.js";
+import { withPostCandles } from "../lib/chartSnapshot.js";
 
 const STORAGE_KEY = "pipdoctor_journal_v1";
 
@@ -43,13 +44,23 @@ export function useJournal() {
   // every future caller remembering not to touch anything else. Diagnosis-
   // time fields and evidenceSnapshot are not reachable through this
   // function; there is no other mutation path for an entry after creation.
-  const recordOutcome = useCallback((id, { outcome, closePrice, closedAt }) => {
+  //
+  // ADR-012 extends this by exactly one optional field, postCandles — still
+  // narrow, not a generic patch: postCandles is the only chartSnapshot field
+  // reachable here, and only via withPostCandles(), which itself has no
+  // parameter through which preCandles/patternPoints could be replaced. An
+  // entry with no chartSnapshot (pre-ADR-012) is left exactly as it is —
+  // postCandles is never fabricated onto it.
+  const recordOutcome = useCallback((id, { outcome, closePrice, closedAt, postCandles }) => {
     setEntries((prev) => {
-      const next = prev.map((e) =>
-        e.id === id
-          ? { ...e, outcome, closedAt, closePrice: closePrice ?? e.closePrice }
-          : e
-      );
+      const next = prev.map((e) => {
+        if (e.id !== id) return e;
+        const updated = { ...e, outcome, closedAt, closePrice: closePrice ?? e.closePrice };
+        if (postCandles !== undefined && e.chartSnapshot) {
+          updated.chartSnapshot = withPostCandles(e.chartSnapshot, postCandles);
+        }
+        return updated;
+      });
       save(next);
       return next;
     });

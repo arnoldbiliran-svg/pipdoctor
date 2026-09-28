@@ -9,6 +9,7 @@ import { createOpportunityId } from "./lib/opportunityIdentity.js";
 import { findOpportunityMatches } from "./lib/opportunityLookup.js";
 import { getTrustedHistory } from "./analysis/journalTrust.js";
 import { buildEvidenceSnapshot } from "./lib/evidenceSnapshot.js";
+import { buildChartSnapshot, selectPostCandles } from "./lib/chartSnapshot.js";
 
 import Header from "./components/Header.jsx";
 import NavTabs from "./components/NavTabs.jsx";
@@ -71,6 +72,11 @@ export default function App() {
     // pair — a parallel product of the same input state, not derived from
     // `diagnosis`. diagnosticEngine.js is not touched by this call.
     const evidenceSnapshot = buildEvidenceSnapshot(pair);
+    // ADR-012: computed independently from the same `pair`, same as
+    // evidenceSnapshot above — a parallel product of this moment's input
+    // state, not derived from evidenceSnapshot or Diagnosis. No protected
+    // diagnosis/pattern file is touched by this call.
+    const chartSnapshot = buildChartSnapshot(pair);
     journal.addEntry({
       opportunityId,
       loggedAt: new Date().toISOString(),
@@ -83,6 +89,7 @@ export default function App() {
       riskLevel: diagnosis.riskLevel,
       activeConfluenceLabels: diagnosis.active.map((c) => c.label),
       evidenceSnapshot,
+      chartSnapshot,
       entry: pair.entry,
       stop: pair.stop,
       target: pair.target,
@@ -141,7 +148,16 @@ export default function App() {
           const result = resolveOutcome(entry, candles);
 
           if (result) {
-            journal.recordOutcome(entry.id, result);
+            // ADR-012: postCandles is the same fetched batch resolveOutcome
+            // just used, filtered to at-or-after loggedAt — consistent with
+            // resolveOutcome's own no-look-ahead filtering. Only attached
+            // when the entry actually has a chartSnapshot to attach to
+            // (see useJournal.js's recordOutcome); old entries are left as
+            // they are, not fabricated.
+            journal.recordOutcome(entry.id, {
+              ...result,
+              postCandles: selectPostCandles(candles, entry.loggedAt),
+            });
             resolvedCount++;
 
             if (result.outcome === "win") wins++;

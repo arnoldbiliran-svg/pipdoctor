@@ -1,5 +1,88 @@
+import { useState } from "react";
+import Modal from "./Modal.jsx";
+import CandlestickChart from "./CandlestickChart.jsx";
+import { buildHistoricalPair } from "../lib/chartSnapshot.js";
+
 const OUTCOMES = ["pending", "win", "loss", "breakeven"];
 
+// ADR-012: reuses the existing Modal + CandlestickChart exactly as
+// ChartRead.jsx does for live pairs — no second chart renderer. Only
+// rendered when the entry actually has a chartSnapshot; entries logged
+// before ADR-012 simply don't get a "View Chart" button (see
+// JournalPanel below), so this component never has to handle a missing
+// snapshot itself.
+function ViewChartButton({ entry }) {
+  const [open, setOpen] = useState(false);
+  const historicalPair = buildHistoricalPair(entry);
+  if (!historicalPair) return null;
+
+  return (
+    <>
+      <button type="button" className="refresh-btn" style={{ marginTop: 10 }} onClick={() => setOpen(true)}>
+        View chart
+      </button>
+
+      {open && (
+        <Modal title={`${entry.pairName} — Historical chart`} onClose={() => setOpen(false)}>
+          <CandlestickChart pair={historicalPair} />
+          <p className="scroll-hint">← scroll horizontally to see the full candle history →</p>
+
+          <div className="chart-legend" style={{ marginTop: 14 }}>
+            <span><span className="swatch" style={{ background: "#7FA39C" }} /> EMA20</span>
+            <span><span className="swatch" style={{ background: "#F5A623" }} /> EMA50</span>
+            <span><span className="swatch" style={{ background: "#34D399" }} /> Support / Target</span>
+            <span><span className="swatch" style={{ background: "#FF6B6A" }} /> Resistance / Stop</span>
+            {historicalPair.chartPattern && (
+              <span><span className="swatch" style={{ background: "#8B5CF6" }} /> Detected pattern</span>
+            )}
+          </div>
+
+          {historicalPair.chartPattern ? (
+            <div className="modal-signals">
+              <h3 className="panel-title" style={{ marginTop: 18 }}>Detected chart pattern (at logging time)</h3>
+              <div className="pattern-summary">
+                <span
+                  className={`diagnosis-badge ${
+                    historicalPair.chartPattern.direction === "bearish"
+                      ? "bearish"
+                      : historicalPair.chartPattern.direction === "bullish"
+                      ? "bullish"
+                      : "neutral"
+                  }`}
+                >
+                  {historicalPair.chartPattern.type}
+                </span>
+                <span className="pattern-status">
+                  {historicalPair.chartPattern.status === "confirmed" ? "✓ Confirmed" : "… Still forming"}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div className="modal-signals">
+              <h3 className="panel-title" style={{ marginTop: 18 }}>Detected chart pattern (at logging time)</h3>
+              <p className="diagnosis-text">No pattern was detected when this setup was logged.</p>
+            </div>
+          )}
+
+          {entry.chartSnapshot?.postCandles && (
+            <p className="diagnosis-text" style={{ color: "var(--text-faint)", fontSize: 11.5, marginTop: 10 }}>
+              Includes price action captured after this entry was logged.
+            </p>
+          )}
+        </Modal>
+      )}
+    </>
+  );
+}
+
+// ADR-012: these buttons are metadata-only — outcome + closedAt, exactly
+// as before ADR-012. They intentionally do NOT pass postCandles and do
+// NOT fetch candles. That's the automatic Live-review path's job (see
+// App.jsx's handleCheckPending), which already has a freshly fetched
+// candle batch in hand when it calls recordOutcome. Manually marking an
+// entry here — including for demo-mode entries, which have no real price
+// to check against at all — should never trigger a network call as a
+// side effect of clicking a button.
 function OutcomeButtons({ entry, onRecordOutcome }) {
   return (
     <div className="outcome-buttons">
@@ -129,6 +212,7 @@ export default function JournalPanel({ entries, stats, onRecordOutcome, onDelete
               </div>
 
               <OutcomeButtons entry={e} onRecordOutcome={onRecordOutcome} />
+              <ViewChartButton entry={e} />
             </div>
           ))}
         </div>
